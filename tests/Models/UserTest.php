@@ -74,6 +74,8 @@ it('returns correct dropdown options for enabled users', function(): void {
 });
 
 it('returns empty array when no enabled users are present', function(): void {
+    User::query()->update(['status' => false]);
+
     $result = User::getDropdownOptions();
 
     expect($result)->toBeEmpty();

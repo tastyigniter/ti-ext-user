@@ -13,6 +13,11 @@ use Mockery;
 it('logs in user and triggers before and after login events', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
     $guard = Mockery::mock(UserGuard::class)->makePartial()->shouldAllowMockingProtectedMethods();
+    $session = Mockery::mock(Store::class);
+    setObjectProtectedProperty($guard, 'session', $session);
+    setObjectProtectedProperty($guard, 'name', 'admin');
+    $session->shouldReceive('put')->withSomeOfArgs();
+    $session->shouldReceive('forget')->withSomeOfArgs();
     $user->shouldReceive('beforeLogin')->once();
     $user->shouldReceive('afterLogin')->once();
     $guard->shouldReceive('login')->passthru();

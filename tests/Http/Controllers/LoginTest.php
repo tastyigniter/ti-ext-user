@@ -29,6 +29,7 @@ it('loads initial setup page if no user exists', function(): void {
 
     AdminAuth::shouldReceive('isLogged')->andReturnFalse();
     AdminAuth::shouldReceive('isImpersonator')->andReturnFalse();
+    AdminAuth::shouldReceive('getUser')->andReturnNull();
     request()->setRouteResolver(fn() => $this->route);
 
     $response = (new Login)->index();
@@ -131,6 +132,7 @@ it('renders login view if not logged in and on login route', function(): void {
     request()->setRouteResolver(fn() => $this->route);
     AdminAuth::shouldReceive('isLogged')->andReturnFalse();
     AdminAuth::shouldReceive('isImpersonator')->andReturnFalse();
+    AdminAuth::shouldReceive('getUser')->andReturnNull();
 
     $response = (new Login)->index();
 
@@ -140,6 +142,7 @@ it('renders login view if not logged in and on login route', function(): void {
 it('renders reset password view', function(): void {
     AdminAuth::shouldReceive('isLogged')->andReturnFalse();
     AdminAuth::shouldReceive('isImpersonator')->andReturnFalse();
+    AdminAuth::shouldReceive('getUser')->andReturnNull();
 
     $response = (new Login)->reset();
 
