@@ -390,7 +390,7 @@ it('configures user model correctly', function(): void {
         ->and($user->timestamps)->toBeTrue()
         ->and($user->getGuarded())->toBe(['reset_code', 'activation_code', 'remember_token', 'super_user'])
         ->and($user->getAppends())->toBe(['full_name'])
-        ->and($user->getHidden())->toBe(['password', 'remember_token'])
+        ->and($user->getHidden())->toBe(['password', 'remember_token', 'reset_code', 'reset_time', 'activation_code'])
         ->and($user->getCasts()['password'])->toBe('hashed')
         ->and($user->getCasts()['user_role_id'])->toBe('integer')
         ->and($user->getCasts()['sale_permission'])->toBe('integer')
@@ -408,4 +408,14 @@ it('configures user model correctly', function(): void {
         ->and($user->relation['morphToMany']['locations'])->toBe([Location::class, 'name' => 'locationable'])
         ->and($user->getCasts()['super_user'])->toBe('boolean')
         ->and($user->getCasts()['sale_permission'])->toBe('integer');
+});
+
+it('does not serialize credentials or reset codes', function(): void {
+    $user = User::factory()->create();
+    $user->resetPassword();
+    $user->getActivationCode();
+
+    expect($user->fresh()->toArray())->not->toHaveKeys([
+        'password', 'remember_token', 'reset_code', 'reset_time', 'activation_code',
+    ]);
 });

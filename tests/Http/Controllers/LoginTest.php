@@ -6,6 +6,7 @@ namespace Igniter\User\Tests\Http\Controllers;
 
 use Igniter\Flame\Exception\FlashException;
 use Igniter\Local\Models\Location;
+use Igniter\System\Mail\AnonymousTemplateMailable;
 use Igniter\System\Models\Country;
 use Igniter\User\Auth\UserProvider;
 use Igniter\User\Facades\AdminAuth;
@@ -13,6 +14,7 @@ use Igniter\User\Http\Controllers\Login;
 use Igniter\User\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Sleep;
 use Illuminate\Validation\ValidationException;
@@ -233,7 +235,7 @@ it('fails to log in with invalid credentials', function(): void {
 
 it('resets password successfully with valid code', function(): void {
     User::factory()->create([
-        'reset_code' => 'valid_code',
+        'reset_code' => User::hashResetCode('valid_code'),
         'reset_time' => now()->subMinutes(5),
     ]);
     $data = ['code' => 'valid_code', 'password' => 'Pa$$w0rd!!!', 'password_confirm' => 'Pa$$w0rd!!!'];
@@ -246,9 +248,47 @@ it('resets password successfully with valid code', function(): void {
         ->message->toBe(lang('igniter.user::default.login.alert_success_reset'));
 });
 
+it('resets password end to end using the code from the reset request', function(): void {
+    Sleep::fake();
+    Mail::fake();
+
+    $user = User::factory()->create(['status' => true]);
+    request()->request->set('email', $user->email);
+    AdminAuth::shouldReceive('isLogged')->andReturnFalse();
+
+    (new Login)->onRequestResetPassword();
+
+    $resetLink = null;
+    $mailedResetCode = null;
+    Mail::assertQueued(AnonymousTemplateMailable::class, function($mailable) use (&$resetLink, &$mailedResetCode): bool {
+        $resetLink = $mailable->viewData['reset_link'] ?? null;
+        $mailedResetCode = $mailable->viewData['reset_code'] ?? null;
+
+        return $mailable->getTemplateCode() === 'igniter.user::mail.admin_password_reset_request';
+    });
+    parse_str((string)parse_url((string)$resetLink, PHP_URL_QUERY), $query);
+    $resetCode = $query['code'] ?? null;
+
+    $storedCode = User::query()->whereKey($user->getKey())->value('reset_code');
+    expect($resetCode)->toBeString()->toHaveLength(42)
+        ->and($mailedResetCode)->toBe($resetCode)
+        ->and($storedCode)->toBe(User::hashResetCode($resetCode));
+
+    // The stored hash is not accepted as a reset code
+    request()->request->replace(['code' => $storedCode, 'password' => 'Pa$$w0rd!!!', 'password_confirm' => 'Pa$$w0rd!!!']);
+    expect(fn(): RedirectResponse => (new Login)->onResetPassword())->toThrow(ValidationException::class);
+
+    request()->request->replace(['code' => $resetCode, 'password' => 'Pa$$w0rd!!!', 'password_confirm' => 'Pa$$w0rd!!!']);
+    $response = (new Login)->onResetPassword();
+
+    expect($response->getTargetUrl())->toBe('http://localhost/admin/login')
+        ->and(Hash::check('Pa$$w0rd!!!', $user->fresh()->password))->toBeTrue()
+        ->and($user->fresh()->reset_code)->toBeNull();
+});
+
 it('resets password fails if code does not match', function(): void {
     User::factory()->create([
-        'reset_code' => 'valid_code',
+        'reset_code' => User::hashResetCode('valid_code'),
         'reset_time' => now()->subMinutes(5),
     ]);
     $data = ['code' => 'invalid_code', 'password' => 'Pa$$w0rd!!!', 'password_confirm' => 'Pa$$w0rd!!!'];

@@ -96,7 +96,7 @@ class User extends AuthUserModel
 
     protected $appends = ['full_name'];
 
-    protected $hidden = ['password', 'remember_token'];
+    protected $hidden = ['password', 'remember_token', 'reset_code', 'reset_time', 'activation_code'];
 
     protected $casts = [
         'password' => 'hashed',

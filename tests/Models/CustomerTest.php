@@ -17,6 +17,7 @@ use Igniter\User\Models\Concerns\SendsInvite;
 use Igniter\User\Models\Customer;
 use Igniter\User\Models\CustomerGroup;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Hash;
 use Mockery;
 
 it('returns dropdown options for enabled customers', function(): void {
@@ -400,7 +401,7 @@ it('configures customer model correctly', function(): void {
         ->and($customer->getTable())->toBe('customers')
         ->and($customer->getKeyName())->toBe('customer_id')
         ->and($customer->getGuarded())->toBe(['reset_code', 'activation_code', 'remember_token'])
-        ->and($customer->getHidden())->toBe(['password', 'remember_token'])
+        ->and($customer->getHidden())->toBe(['password', 'remember_token', 'reset_code', 'reset_time', 'activation_code', 'ip_address'])
         ->and($customer->getAppends())->toBe(['full_name'])
         ->and($customer->getCasts()['customer_id'])->toBe('integer')
         ->and($customer->getCasts()['password'])->toBe('hashed')
@@ -418,4 +419,29 @@ it('configures customer model correctly', function(): void {
         ->and($customer->relation['belongsTo']['group'])->toBe([CustomerGroup::class, 'foreignKey' => 'customer_group_id'])
         ->and($customer->relation['belongsTo']['address'])->toBe(Address::class)
         ->and($customer->getPurgeableAttributes())->toBe(['addresses', 'send_invite']);
+});
+
+it('does not serialize credentials or reset codes', function(): void {
+    $customer = Customer::factory()->create();
+    $customer->resetPassword();
+    $customer->getActivationCode();
+
+    expect($customer->fresh()->toArray())->not->toHaveKeys([
+        'password', 'remember_token', 'reset_code', 'reset_time', 'activation_code', 'ip_address',
+    ]);
+});
+
+it('completes customer reset password end to end with the plain reset code', function(): void {
+    $customer = Customer::factory()->create();
+    $resetCode = $customer->resetPassword();
+
+    $storedCode = Customer::query()->whereKey($customer->getKey())->value('reset_code');
+    $found = Customer::query()->whereResetCode($resetCode)->first();
+
+    expect($storedCode)->toBe(Customer::hashResetCode($resetCode))
+        ->and($customer->reset_code)->toBe($resetCode)
+        ->and(Customer::query()->whereResetCode($storedCode)->first())->toBeNull()
+        ->and($found?->getKey())->toBe($customer->getKey())
+        ->and($found->completeResetPassword($resetCode, 'Pa$$w0rd!!!'))->toBeTrue()
+        ->and(Hash::check('Pa$$w0rd!!!', $customer->fresh()->password))->toBeTrue();
 });

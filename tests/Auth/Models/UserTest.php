@@ -95,6 +95,47 @@ it('handles reset code collision by generating a new one', function(): void {
         ->and($user->reset_code)->toBe($resetCode);
 });
 
+it('stores only a hash of the reset code', function(): void {
+    $user = User::factory()->create();
+
+    $resetCode = $user->resetPassword();
+
+    $storedCode = User::query()->whereKey($user->getKey())->value('reset_code');
+
+    expect($storedCode)->toBe(User::hashResetCode($resetCode))
+        ->and($storedCode)->not->toBe($resetCode)
+        ->and($user->reset_code)->toBe($resetCode)
+        ->and($user->isDirty('reset_code'))->toBeFalse()
+        ->and(User::query()->whereResetCode($resetCode)->first()?->getKey())->toBe($user->getKey())
+        ->and(User::query()->whereResetCode($storedCode)->first())->toBeNull();
+});
+
+it('does not accept the stored reset code hash as a reset code', function(): void {
+    $user = new User;
+    $user->reset_code = User::hashResetCode('valid_code');
+    $user->reset_time = Carbon::now();
+
+    expect($user->checkResetPasswordCode($user->reset_code))->toBeFalse();
+});
+
+it('returns false when no reset code is set', function(): void {
+    $user = new User;
+    $user->reset_code = null;
+
+    expect($user->checkResetPasswordCode('valid_code'))->toBeFalse();
+});
+
+it('completes reset password end to end with the plain reset code', function(): void {
+    $user = User::factory()->create();
+    $resetCode = $user->resetPassword();
+
+    $found = User::query()->whereResetCode($resetCode)->first();
+
+    expect($found->completeResetPassword($resetCode, 'Pa$$w0rd!!!'))->toBeTrue()
+        ->and(Hash::check('Pa$$w0rd!!!', $found->fresh()->password))->toBeTrue()
+        ->and($found->fresh()->reset_code)->toBeNull();
+});
+
 it('clears reset password code and time', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
     $user->reset_code = 'some_code';
@@ -131,7 +172,7 @@ it('fails to complete reset password with invalid code', function(): void {
 
 it('returns true when reset code is valid and not expired', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
-    $user->reset_code = 'valid_code';
+    $user->reset_code = User::hashResetCode('valid_code');
     $user->reset_time = Carbon::now()->subMinutes(10);
 
     $result = $user->checkResetPasswordCode('valid_code');
@@ -141,7 +182,7 @@ it('returns true when reset code is valid and not expired', function(): void {
 
 it('returns false when reset code is invalid', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
-    $user->reset_code = 'valid_code';
+    $user->reset_code = User::hashResetCode('valid_code');
 
     $result = $user->checkResetPasswordCode('invalid_code');
 
@@ -150,7 +191,7 @@ it('returns false when reset code is invalid', function(): void {
 
 it('returns false when reset code is expired', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
-    $user->reset_code = 'valid_code';
+    $user->reset_code = User::hashResetCode('valid_code');
     $user->reset_time = Carbon::now()->subMinutes(1500);
     $user->shouldReceive('clearResetPasswordCode')->once();
 

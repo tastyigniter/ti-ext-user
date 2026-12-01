@@ -60,3 +60,22 @@ it('updates reset_code, reset_time, and invited_at when SendsInvite is called', 
         ->and($user->reset_time)->not->toBeNull()
         ->and($user->invited_at)->not->toBeNull();
 });
+
+it('stores a hash of the invite code and mails the plain code', function(): void {
+    Mail::fake();
+
+    $user = User::factory()->create();
+    $user->send_invite = true;
+    $user->save();
+
+    $inviteCode = null;
+    Mail::assertQueued(AnonymousTemplateMailable::class, function($mailable) use (&$inviteCode): bool {
+        $inviteCode = $mailable->viewData['invite_code'] ?? null;
+
+        return $mailable->getTemplateCode() === 'igniter.user::mail.invite';
+    });
+
+    expect($inviteCode)->toBeString()
+        ->and($user->fresh()->reset_code)->toBe(User::hashResetCode($inviteCode))
+        ->and(User::query()->whereResetCode($inviteCode)->first()?->getKey())->toBe($user->getKey());
+});

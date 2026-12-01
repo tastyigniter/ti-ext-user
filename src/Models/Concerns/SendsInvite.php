@@ -35,8 +35,9 @@ trait SendsInvite
 
     public function sendInvite(): void
     {
+        $inviteCode = $this->generateResetCode();
         $this->newQuery()->where($this->getKeyName(), $this->getKey())->update([
-            'reset_code' => $inviteCode = $this->generateResetCode(),
+            'reset_code' => static::hashResetCode($inviteCode),
             'reset_time' => now(),
             'invited_at' => now(),
         ]);

@@ -89,7 +89,7 @@ class Customer extends AuthUserModel
 
     protected $guarded = ['reset_code', 'activation_code', 'remember_token'];
 
-    protected $hidden = ['password', 'remember_token'];
+    protected $hidden = ['password', 'remember_token', 'reset_code', 'reset_time', 'activation_code', 'ip_address'];
 
     public $timestamps = true;
 
