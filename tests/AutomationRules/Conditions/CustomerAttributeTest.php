@@ -28,15 +28,19 @@ it('defines correct model attributes', function(): void {
     expect($result)->toBe([
         'first_name' => [
             'label' => 'First Name',
+            'operators' => ['is', 'is_not', 'contains', 'does_not_contain', 'is_empty', 'is_not_empty'],
         ],
         'last_name' => [
             'label' => 'Last Name',
+            'operators' => ['is', 'is_not', 'contains', 'does_not_contain', 'is_empty', 'is_not_empty'],
         ],
         'telephone' => [
             'label' => 'Telephone',
+            'operators' => ['is', 'is_not', 'contains', 'does_not_contain', 'is_empty', 'is_not_empty'],
         ],
         'email' => [
             'label' => 'Email address',
+            'operators' => ['is', 'is_not', 'contains', 'does_not_contain', 'is_empty', 'is_not_empty'],
         ],
     ]);
 });
