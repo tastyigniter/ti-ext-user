@@ -20,6 +20,10 @@ it('returns correct condition details', function(): void {
     ]);
 });
 
+it('works with customer events only', function(): void {
+    expect((new CustomerAttribute)->eventGroups())->toBe(['customer']);
+});
+
 it('defines correct model attributes', function(): void {
     $condition = new CustomerAttribute;
 
