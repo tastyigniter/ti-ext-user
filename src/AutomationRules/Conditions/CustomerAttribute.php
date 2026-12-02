@@ -24,21 +24,34 @@ class CustomerAttribute extends BaseModelAttributesCondition
         ];
     }
 
+    /**
+     * Event groups this condition works with, used to filter the automation editor.
+     * @return array<int, string>
+     */
+    public function eventGroups(): array
+    {
+        return ['customer'];
+    }
+
     #[Override]
     public function defineModelAttributes(): array
     {
         return [
             'first_name' => [
                 'label' => 'First Name',
+                'operators' => ['is', 'is_not', 'contains', 'does_not_contain', 'is_empty', 'is_not_empty'],
             ],
             'last_name' => [
                 'label' => 'Last Name',
+                'operators' => ['is', 'is_not', 'contains', 'does_not_contain', 'is_empty', 'is_not_empty'],
             ],
             'telephone' => [
                 'label' => 'Telephone',
+                'operators' => ['is', 'is_not', 'contains', 'does_not_contain', 'is_empty', 'is_not_empty'],
             ],
             'email' => [
                 'label' => 'Email address',
+                'operators' => ['is', 'is_not', 'contains', 'does_not_contain', 'is_empty', 'is_not_empty'],
             ],
         ];
     }
