@@ -67,7 +67,10 @@ class UserProvider implements \Illuminate\Contracts\Auth\UserProvider
     #[Override]
     public function validateCredentials(Authenticatable $user, array $credentials): bool
     {
-        if (is_null($plain = $credentials['password'])) {
+        // Only a non-empty string can match a password. Other types (false, 0, arrays)
+        // would be coerced by password_verify(), so false would match a hash of ''.
+        $plain = $credentials['password'] ?? null;
+        if (!is_string($plain) || $plain === '') {
             return false;
         }
 

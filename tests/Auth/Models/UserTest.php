@@ -8,9 +8,11 @@ use Carbon\Carbon;
 use Igniter\Flame\Database\Builder;
 use Igniter\Flame\Database\Relations\MorphMany;
 use Igniter\Flame\Exception\SystemException;
+use Igniter\User\Models\Customer;
 use Igniter\User\Models\Notification;
 use Igniter\User\Models\User;
 use Illuminate\Support\Facades\Hash;
+use InvalidArgumentException;
 use Mockery;
 
 it('calls beforeLogin without errors', function(): void {
@@ -260,3 +262,38 @@ it('returns latest notifications', function(): void {
 
     expect($result)->toBe($query);
 });
+
+it('refuses an empty or non-string password', function(string $modelClass, mixed $password): void {
+    $model = $modelClass::factory()->create();
+    $hash = $model->getAuthPassword();
+
+    expect(fn() => $model->password = $password)->toThrow(InvalidArgumentException::class)
+        ->and(fn() => $model->fill(['password' => $password]))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => $model->forceFill(['password' => $password]))->toThrow(InvalidArgumentException::class)
+        ->and($model->refresh()->getAuthPassword())->toBe($hash);
+})->with([
+    'customer' => [Customer::class],
+    'user' => [User::class],
+])->with([
+    'empty string' => [''],
+    'false' => [false],
+    'zero' => [0],
+    'array' => [['secret']],
+]);
+
+it('accepts a null or non-empty string password', function(string $modelClass): void {
+    $model = $modelClass::factory()->create();
+
+    $model->password = 'new-password';
+    $model->save();
+
+    expect(Hash::check('new-password', $model->refresh()->getAuthPassword()))->toBeTrue();
+
+    $model->password = null;
+    $model->save();
+
+    expect($model->refresh()->getAuthPassword())->toBeNull();
+})->with([
+    'customer' => [Customer::class],
+    'user' => [User::class],
+]);

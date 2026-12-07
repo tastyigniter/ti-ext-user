@@ -12,6 +12,7 @@ use Illuminate\Auth\Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
+use InvalidArgumentException;
 use Laravel\Sanctum\HasApiTokens;
 use Override;
 
@@ -90,6 +91,21 @@ abstract class User extends Model implements \Illuminate\Contracts\Auth\Authenti
     //
     // Password
     //
+
+    /**
+     * Refuses an empty or non-string password. The `hashed` cast would otherwise
+     * store a hash of '' that matches an empty or false password. NULL is allowed
+     * for accounts without a password, such as invited users.
+     */
+    #[Override]
+    public function setAttribute($key, mixed $value)
+    {
+        if ($key === $this->getAuthPasswordName() && !is_null($value) && (!is_string($value) || $value === '')) {
+            throw new InvalidArgumentException('The password must be a non-empty string.');
+        }
+
+        return parent::setAttribute($key, $value);
+    }
 
     //
     // Reset
