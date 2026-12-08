@@ -209,7 +209,8 @@ it('generates a new activation code and sets activated_at to null', function(): 
 
     $activationCode = $user->getActivationCode();
 
-    expect($activationCode)->toBe($user->activation_code)
+    expect($user->activation_code)->toBe(hash('sha256', $activationCode))
+        ->and($user->activation_code)->not->toBe($activationCode)
         ->and($user->activated_at)->toBeNull();
 });
 
@@ -221,7 +222,7 @@ it('handles activation code collision by generating a new one', function(): void
     $activationCode = $user->getActivationCode();
 
     expect($activationCode)->not->toBeNull()
-        ->and($user->activation_code)->toBe($activationCode);
+        ->and($user->activation_code)->toBe(hash('sha256', $activationCode));
 });
 
 it('throws SystemException when user is already active', function(): void {
@@ -234,8 +235,8 @@ it('throws SystemException when user is already active', function(): void {
 it('returns true when activation code is correct and user is not active', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
     $user->is_activated = false;
-    $user->activation_code = 'valid_code';
-    $user->shouldReceive('newQuery->update')->andReturn(true);
+    $user->activation_code = hash('sha256', 'valid_code');
+    $user->shouldReceive('updateQuietly')->once()->andReturn(true);
 
     $result = $user->completeActivation('valid_code');
 
@@ -245,11 +246,20 @@ it('returns true when activation code is correct and user is not active', functi
 it('returns false when activation code is incorrect and user is not active', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
     $user->is_activated = false;
-    $user->activation_code = 'valid_code';
+    $user->activation_code = hash('sha256', 'valid_code');
 
     $result = $user->completeActivation('invalid_code');
 
     expect($result)->toBeFalse();
+});
+
+it('does not accept the stored hash as an activation code', function(): void {
+    $user = Mockery::mock(User::class)->makePartial();
+    $user->is_activated = false;
+    $user->activation_code = hash('sha256', 'valid_code');
+
+    expect($user->completeActivation(hash('sha256', 'valid_code')))->toBeFalse()
+        ->and($user->completeActivation(''))->toBeFalse();
 });
 
 it('returns latest notifications', function(): void {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Igniter\User\Models;
 
+use Closure;
 use Igniter\Api\Models\Token;
 use Igniter\Cart\Models\Order;
 use Igniter\Flame\Database\Builder;
@@ -18,6 +19,8 @@ use Igniter\System\Models\Concerns\SendsMailTemplate;
 use Igniter\System\Models\Concerns\Switchable;
 use Igniter\System\Models\Country;
 use Igniter\User\Auth\Models\User as AuthUserModel;
+use Igniter\User\Exceptions\CustomerNotApprovedException;
+use Igniter\User\Exceptions\EmailNotVerifiedException;
 use Igniter\User\Models\Concerns\SendsInvite;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Notifications\DatabaseNotificationCollection;
@@ -45,6 +48,8 @@ use Override;
  * @property string|null $remember_token
  * @property bool|null $is_activated
  * @property Carbon|null $activated_at
+ * @property Carbon|null $email_verified_at
+ * @property Carbon|null $email_verification_sent_at
  * @property Carbon|null $last_login
  * @property string|null $last_seen
  * @property Carbon $updated_at
@@ -87,7 +92,15 @@ class Customer extends AuthUserModel
      */
     protected $primaryKey = 'customer_id';
 
-    protected $guarded = ['reset_code', 'activation_code', 'remember_token'];
+    /**
+     * Number of days an email verification link stays valid.
+     */
+    public const int EMAIL_VERIFICATION_EXPIRE_DAYS = 7;
+
+    protected $guarded = [
+        'reset_code', 'activation_code', 'remember_token',
+        'email_verified_at', 'email_verification_sent_at',
+    ];
 
     protected $hidden = ['password', 'remember_token', 'reset_code', 'reset_time', 'activation_code', 'ip_address'];
 
@@ -120,6 +133,8 @@ class Customer extends AuthUserModel
         'last_login' => 'datetime',
         'invited_at' => 'datetime',
         'activated_at' => 'datetime',
+        'email_verified_at' => 'datetime',
+        'email_verification_sent_at' => 'datetime',
         'reset_time' => 'datetime',
     ];
 
@@ -158,11 +173,19 @@ class Customer extends AuthUserModel
     #[Override]
     public function beforeLogin(): void
     {
+        if (!$this->hasVerifiedEmail()) {
+            throw new EmailNotVerifiedException(lang('igniter.user::default.login.alert_email_not_verified'));
+        }
+
         if (!$this->group || !$this->group->requiresApproval()) {
             return;
         }
 
-        if ($this->is_activated && $this->isEnabled()) {
+        if (!$this->is_activated) {
+            throw new CustomerNotApprovedException(lang('igniter.user::default.login.alert_account_not_approved'));
+        }
+
+        if ($this->isEnabled()) {
             return;
         }
 
@@ -262,9 +285,103 @@ class Customer extends AuthUserModel
         return $address;
     }
 
+    //
+    // Email verification
+    //
+
+    public function hasVerifiedEmail(): bool
+    {
+        return !is_null($this->email_verified_at);
+    }
+
+    public function generateEmailVerificationCode(): string
+    {
+        $code = $this->generateActivationCode();
+
+        // Only a hash of the code is stored, like password reset codes.
+        $this->updateQuietly([
+            'activation_code' => $this->activation_code = static::hashActivationCode($code),
+            'email_verification_sent_at' => $this->email_verification_sent_at = $this->freshTimestamp(),
+        ]);
+
+        return $code;
+    }
+
+    public function emailVerificationCodeHasExpired(): bool
+    {
+        if (!$this->email_verification_sent_at) {
+            return true;
+        }
+
+        return $this->email_verification_sent_at->copy()
+            ->addDays(static::EMAIL_VERIFICATION_EXPIRE_DAYS)
+            ->isPast();
+    }
+
+    public function completeEmailVerification(string $code): bool
+    {
+        if (!$this->checkActivationCode($code) || $this->emailVerificationCodeHasExpired()) {
+            return false;
+        }
+
+        $this->markEmailAsVerified();
+
+        return true;
+    }
+
+    public function markEmailAsVerified(): void
+    {
+        $this->updateQuietly([
+            'email_verified_at' => $this->email_verified_at = $this->freshTimestamp(),
+            'activation_code' => $this->activation_code = null,
+            'email_verification_sent_at' => $this->email_verification_sent_at = null,
+        ]);
+
+        $this->saveCustomerGuestOrder();
+    }
+
+    public function markEmailAsUnverified(): void
+    {
+        $this->updateQuietly([
+            'email_verified_at' => $this->email_verified_at = null,
+        ]);
+    }
+
+    public function approve(): void
+    {
+        $this->updateQuietly([
+            'is_activated' => $this->is_activated = true,
+            'activated_at' => $this->activated_at = $this->freshTimestamp(),
+        ]);
+    }
+
+    public function approveByAdmin(): void
+    {
+        $this->approve();
+
+        $this->hasVerifiedEmail()
+            ? $this->saveCustomerGuestOrder()
+            : $this->markEmailAsVerified();
+    }
+
+    #[Override]
+    public function completeResetPassword($code, $password)
+    {
+        if (!$result = parent::completeResetPassword($code, $password)) {
+            return $result;
+        }
+
+        // The reset code was delivered to the email address, so it proves ownership.
+        if (!$this->hasVerifiedEmail()) {
+            $this->markEmailAsVerified();
+        }
+
+        return $result;
+    }
+
     /**
-     * Update guest orders, address and reservations
-     * matching customer email
+     * Update guest orders, address and reservations matching customer email.
+     * Only call this once the customer has proven ownership of the email address.
      *
      * @return bool TRUE on success, or FALSE on failure
      */
@@ -278,6 +395,14 @@ class Customer extends AuthUserModel
         // claims every legacy zero-id row in the table regardless of email.
         $unclaimed = fn($query) => $query->whereNull('customer_id')->orWhere('customer_id', 0);
 
+        // Only addresses of the guest orders being claimed, and only while no
+        // customer owns them, so another customer's saved address is never moved.
+        $guestOrderAddressIds = Order::query()
+            ->where('email', $this->email)
+            ->where($unclaimed)
+            ->whereNotNull('address_id')
+            ->pluck('address_id')->all();
+
         Reservation::query()
             ->where('email', $this->email)
             ->where($unclaimed)
@@ -288,12 +413,12 @@ class Customer extends AuthUserModel
             ->where($unclaimed)
             ->update($update);
 
-        Address::query()
-            ->whereIn('address_id', Order::query()
-                ->where('email', $this->email)
-                ->whereNotNull('address_id')
-                ->pluck('address_id')->all(),
-            )->update($update);
+        if ($guestOrderAddressIds) {
+            Address::query()
+                ->whereIn('address_id', $guestOrderAddressIds)
+                ->where($unclaimed)
+                ->update($update);
+        }
 
         return true;
     }
@@ -340,6 +465,18 @@ class Customer extends AuthUserModel
         if (in_array('admin', $settingRegistrationEmail)) {
             $this->mailSend('igniter.user::mail.registration_alert', 'admin', $vars);
         }
+    }
+
+    /**
+     * Sends the email verification mail with a new verification link.
+     *
+     * @param Closure(string): string $linkBuilder Builds the verification link from the code.
+     */
+    public function sendEmailVerification(Closure $linkBuilder): void
+    {
+        $this->mailSendEmailVerification([
+            'account_activation_link' => $linkBuilder($this->generateEmailVerificationCode()),
+        ]);
     }
 
     public function mailSendEmailVerification(array $data): void

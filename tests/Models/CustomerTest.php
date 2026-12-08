@@ -12,6 +12,8 @@ use Igniter\Flame\Exception\SystemException;
 use Igniter\Reservation\Models\Reservation;
 use Igniter\System\Models\Concerns\SendsMailTemplate;
 use Igniter\System\Models\Concerns\Switchable;
+use Igniter\User\Exceptions\CustomerNotApprovedException;
+use Igniter\User\Exceptions\EmailNotVerifiedException;
 use Igniter\User\Models\Address;
 use Igniter\User\Models\Concerns\SendsInvite;
 use Igniter\User\Models\Customer;
@@ -54,6 +56,7 @@ it('returns when group does not require approval', function(): void {
     $group = Mockery::mock(CustomerGroup::class)->makePartial();
     $group->shouldReceive('requiresApproval')->andReturnFalse();
     $customer->group = $group;
+    $customer->email_verified_at = now();
 
     $result = $customer->beforeLogin();
 
@@ -65,6 +68,7 @@ it('returns when customer is activated and enabled', function(): void {
     $group = Mockery::mock(CustomerGroup::class)->makePartial();
     $group->shouldReceive('requiresApproval')->andReturnTrue();
     $customer->is_activated = true;
+    $customer->email_verified_at = now();
     $customer->group = $group;
     $customer->shouldReceive('isEnabled')->andReturnTrue();
 
@@ -79,10 +83,43 @@ it('throws exception if customer group requires approval and customer is not act
     $group->shouldReceive('requiresApproval')->andReturnTrue();
     $customer->group = $group;
     $customer->is_activated = false;
+    $customer->email_verified_at = now();
     $customer->shouldReceive('isEnabled')->andReturnTrue();
+
+    expect(fn() => $customer->beforeLogin())->toThrow(
+        CustomerNotApprovedException::class,
+        'Your account is awaiting approval. You can sign in once the site administrator approves it.',
+    );
+});
+
+it('keeps the not active error for an approved customer that is disabled', function(): void {
+    $customer = Mockery::mock(Customer::class)->makePartial();
+    $group = Mockery::mock(CustomerGroup::class)->makePartial();
+    $group->shouldReceive('requiresApproval')->andReturnTrue();
+    $customer->group = $group;
+    $customer->is_activated = true;
+    $customer->email_verified_at = now();
+    $customer->shouldReceive('isEnabled')->andReturnFalse();
 
     expect(fn() => $customer->beforeLogin())->toThrow(SystemException::class);
 });
+
+it('refuses login while the email address is not verified', function(bool $requiresApproval): void {
+    $customer = Mockery::mock(Customer::class)->makePartial();
+    $group = Mockery::mock(CustomerGroup::class)->makePartial();
+    $group->shouldReceive('requiresApproval')->andReturn($requiresApproval);
+    $customer->group = $group;
+    $customer->is_activated = true;
+    $customer->email_verified_at = null;
+    $customer->shouldReceive('isEnabled')->andReturnTrue();
+
+    expect(fn() => $customer->beforeLogin())->toThrow(
+        EmailNotVerifiedException::class, lang('igniter.user::default.login.alert_email_not_verified'),
+    );
+})->with([
+    'group without approval' => [false],
+    'group with approval' => [true],
+]);
 
 it('updates last login timestamp after login', function(): void {
     $customer = Mockery::mock(Customer::class)->makePartial();
@@ -266,6 +303,189 @@ it('does not claim guest orders belonging to another email', function(): void {
         ->and($strangersReservation->fresh()->customer_id)->toBe(0);
 });
 
+it('does not move an address that another customer owns', function(): void {
+    $owner = Customer::factory()->create(['email' => 'owner@example.com']);
+    $ownedAddress = Address::factory()->create(['customer_id' => $owner->getKey()]);
+    $guestAddress = Address::factory()->create(['customer_id' => null]);
+    // An order the owner placed before changing their email address.
+    Order::factory()->create([
+        'customer_id' => $owner->getKey(),
+        'email' => 'old@example.com',
+        'address_id' => $ownedAddress->getKey(),
+    ]);
+    $guestOrder = Order::factory()->create([
+        'customer_id' => null,
+        'email' => 'old@example.com',
+        'address_id' => $guestAddress->getKey(),
+    ]);
+
+    $customer = Customer::factory()->create(['email' => 'old@example.com']);
+    $customer->saveCustomerGuestOrder();
+
+    expect($ownedAddress->fresh()->customer_id)->toBe($owner->getKey())
+        ->and($guestAddress->fresh()->customer_id)->toBe($customer->getKey())
+        ->and($guestOrder->fresh()->customer_id)->toBe($customer->getKey());
+});
+
+it('does not claim guest data when an unverified customer is created', function(): void {
+    $address = Address::factory()->create(['customer_id' => null]);
+    $order = Order::factory()->create(['customer_id' => null, 'email' => 'victim@example.com', 'address_id' => $address->getKey()]);
+    $reservation = Reservation::factory()->create(['customer_id' => null, 'email' => 'victim@example.com']);
+
+    $customer = Customer::factory()->create(['email' => 'victim@example.com', 'email_verified_at' => null]);
+
+    expect($customer->hasVerifiedEmail())->toBeFalse()
+        ->and($order->fresh()->customer_id)->toBeNull()
+        ->and($reservation->fresh()->customer_id)->toBeNull()
+        ->and($address->fresh()->customer_id)->toBeNull();
+});
+
+it('claims guest data when a verified customer is created', function(): void {
+    $order = Order::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
+
+    $customer = Customer::factory()->create(['email' => 'owner@example.com', 'email_verified_at' => now()]);
+
+    expect($order->fresh()->customer_id)->toBe($customer->getKey());
+});
+
+it('does not allow email verification fields to be mass assigned', function(): void {
+    $customer = new Customer;
+    $customer->fill(['email_verified_at' => now(), 'email_verification_sent_at' => now()]);
+
+    expect($customer->email_verified_at)->toBeNull()
+        ->and($customer->email_verification_sent_at)->toBeNull();
+});
+
+it('generates an email verification code and records when it was sent', function(): void {
+    $customer = Customer::factory()->create(['email_verified_at' => null]);
+
+    $code = $customer->generateEmailVerificationCode();
+
+    $customer = $customer->fresh();
+    expect($code)->toBeString()->toHaveLength(42)
+        ->and($customer->activation_code)->toBe(hash('sha256', $code))
+        ->and($customer->activation_code)->not->toBe($code)
+        ->and($customer->email_verification_sent_at)->not->toBeNull()
+        ->and($customer->emailVerificationCodeHasExpired())->toBeFalse();
+});
+
+it('verifies the email address and claims guest data with a valid code', function(): void {
+    $order = Order::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
+    $reservation = Reservation::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
+    $customer = Customer::factory()->create(['email' => 'owner@example.com', 'email_verified_at' => null]);
+    $code = $customer->generateEmailVerificationCode();
+
+    expect($order->fresh()->customer_id)->toBeNull()
+        ->and($customer->completeEmailVerification($code))->toBeTrue();
+
+    $customer = $customer->fresh();
+    expect($customer->hasVerifiedEmail())->toBeTrue()
+        ->and($customer->activation_code)->toBeNull()
+        ->and($customer->email_verification_sent_at)->toBeNull()
+        ->and($order->fresh()->customer_id)->toBe($customer->getKey())
+        ->and($reservation->fresh()->customer_id)->toBe($customer->getKey());
+});
+
+it('does not verify the email address with a wrong, empty or expired code', function(): void {
+    $order = Order::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
+    $customer = Customer::factory()->create(['email' => 'owner@example.com', 'email_verified_at' => null]);
+    $code = $customer->generateEmailVerificationCode();
+
+    expect($customer->completeEmailVerification('wrong-code'))->toBeFalse()
+        ->and($customer->completeEmailVerification(''))->toBeFalse();
+
+    $this->travel(Customer::EMAIL_VERIFICATION_EXPIRE_DAYS)->days();
+    $this->travel(1)->minutes();
+
+    expect($customer->emailVerificationCodeHasExpired())->toBeTrue()
+        ->and($customer->completeEmailVerification($code))->toBeFalse()
+        ->and($customer->fresh()->hasVerifiedEmail())->toBeFalse()
+        ->and($order->fresh()->customer_id)->toBeNull();
+});
+
+it('treats a missing verification sent time as expired', function(): void {
+    $customer = new Customer;
+
+    expect($customer->emailVerificationCodeHasExpired())->toBeTrue();
+});
+
+it('approves the customer without verifying the email address', function(): void {
+    $order = Order::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
+    $customer = Customer::factory()->create([
+        'email' => 'owner@example.com', 'is_activated' => false, 'email_verified_at' => null,
+    ]);
+
+    $customer->approve();
+
+    $customer = $customer->fresh();
+    expect($customer->is_activated)->toBeTrue()
+        ->and($customer->activated_at)->not->toBeNull()
+        ->and($customer->hasVerifiedEmail())->toBeFalse()
+        ->and($order->fresh()->customer_id)->toBeNull();
+});
+
+it('approves, verifies and claims guest data when approved by an admin', function(): void {
+    $order = Order::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
+    $customer = Customer::factory()->create([
+        'email' => 'owner@example.com', 'is_activated' => false, 'email_verified_at' => null,
+    ]);
+
+    $customer->approveByAdmin();
+
+    $customer = $customer->fresh();
+    expect($customer->is_activated)->toBeTrue()
+        ->and($customer->hasVerifiedEmail())->toBeTrue()
+        ->and($order->fresh()->customer_id)->toBe($customer->getKey());
+});
+
+it('claims guest data when an already verified customer is approved by an admin', function(): void {
+    $customer = Customer::factory()->create([
+        'email' => 'owner@example.com', 'is_activated' => false, 'email_verified_at' => now(),
+    ]);
+    $order = Order::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
+
+    $customer->approveByAdmin();
+
+    expect($order->fresh()->customer_id)->toBe($customer->getKey());
+});
+
+it('marks the email address unverified', function(): void {
+    $customer = Customer::factory()->create(['email_verified_at' => now()]);
+
+    $customer->markEmailAsUnverified();
+
+    expect($customer->fresh()->hasVerifiedEmail())->toBeFalse();
+});
+
+it('verifies the email address and claims guest data after a password reset', function(): void {
+    $order = Order::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
+    $customer = Customer::factory()->create(['email' => 'owner@example.com', 'email_verified_at' => null]);
+    $code = $customer->resetPassword();
+
+    expect($customer->fresh()->completeResetPassword($code, 'new-password'))->toBeTrue();
+
+    expect($customer->fresh()->hasVerifiedEmail())->toBeTrue()
+        ->and($order->fresh()->customer_id)->toBe($customer->getKey());
+});
+
+it('does not verify the email address after a failed password reset', function(): void {
+    $customer = Customer::factory()->create(['email_verified_at' => null]);
+    $customer->resetPassword();
+
+    expect($customer->fresh()->completeResetPassword('wrong-code', 'new-password'))->toBeFalse()
+        ->and($customer->fresh()->hasVerifiedEmail())->toBeFalse();
+});
+
+it('sends the email verification mail with a new link', function(): void {
+    $customer = Mockery::mock(Customer::class)->makePartial();
+    $customer->shouldReceive('generateEmailVerificationCode')->once()->andReturn('the-code');
+    $customer->shouldReceive('mailSend')->with('igniter.user::mail.activation', 'customer', Mockery::on(
+        fn(array $vars): bool => $vars['account_activation_link'] === 'https://example.test/activate?code=the-code',
+    ))->once();
+
+    $customer->sendEmailVerification(fn(string $code): string => 'https://example.test/activate?code='.$code);
+});
+
 it('sends invite email to customer', function(): void {
     $customer = Mockery::mock(Customer::class)->makePartial();
     $customer->shouldReceive('mailSend')->with('igniter.user::mail.invite_customer', 'customer', Mockery::on(
@@ -400,7 +620,10 @@ it('configures customer model correctly', function(): void {
         ->toContain(Switchable::class)
         ->and($customer->getTable())->toBe('customers')
         ->and($customer->getKeyName())->toBe('customer_id')
-        ->and($customer->getGuarded())->toBe(['reset_code', 'activation_code', 'remember_token'])
+        ->and($customer->getGuarded())->toBe([
+            'reset_code', 'activation_code', 'remember_token',
+            'email_verified_at', 'email_verification_sent_at',
+        ])
         ->and($customer->getHidden())->toBe(['password', 'remember_token', 'reset_code', 'reset_time', 'activation_code', 'ip_address'])
         ->and($customer->getAppends())->toBe(['full_name'])
         ->and($customer->getCasts()['customer_id'])->toBe('integer')
@@ -412,6 +635,8 @@ it('configures customer model correctly', function(): void {
         ->and($customer->getCasts()['last_login'])->toBe('datetime')
         ->and($customer->getCasts()['invited_at'])->toBe('datetime')
         ->and($customer->getCasts()['activated_at'])->toBe('datetime')
+        ->and($customer->getCasts()['email_verified_at'])->toBe('datetime')
+        ->and($customer->getCasts()['email_verification_sent_at'])->toBe('datetime')
         ->and($customer->getCasts()['reset_time'])->toBe('datetime')
         ->and($customer->relation['hasMany']['addresses'])->toBe([Address::class, 'delete' => true])
         ->and($customer->relation['hasMany']['orders'])->toBe([Order::class])

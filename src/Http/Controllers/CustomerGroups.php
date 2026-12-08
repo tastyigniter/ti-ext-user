@@ -71,7 +71,7 @@ class CustomerGroups extends AdminController
     {
         parent::__construct();
 
-        AdminMenu::setContext('customers', 'users');
+        AdminMenu::setContext('customers');
     }
 
     public function index_onSetDefault(): array

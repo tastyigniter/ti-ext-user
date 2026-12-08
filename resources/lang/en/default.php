@@ -104,6 +104,13 @@ return [
         'alert_invalid_login' => 'Username and password not found!',
         'alert_account_created' => 'Account created successfully, login below!',
         'alert_account_activation' => 'An activation email has been sent to your email address.',
+        'alert_email_not_verified' => 'Please verify your email address before signing in. Check your inbox for the verification link.',
+        'alert_email_verified' => 'Your email address has been verified.',
+        'alert_account_not_approved' => 'Your account is awaiting approval. You can sign in once the site administrator approves it.',
+        'alert_account_pending_approval' => 'Your email address has been verified. Your account is awaiting approval by the site administrator.',
+        'alert_verification_sent' => 'If an unverified account exists for this email address, we\'ve sent a new verification link.',
+        'alert_verification_throttled' => 'Too many verification requests. Please try again later.',
+        'button_resend_verification' => 'Resend verification email',
         'alert_registration_disabled' => 'Registration is currently disabled by the site administrator.',
         'alert_super_admin_already_exists' => 'Super admin account already exists, please login with your existing account.',
         'alert_super_admin_created' => 'Super admin account created successfully. You can now login with your new account.',
@@ -145,6 +152,7 @@ return [
         'alert_reset_request_success' => 'If the email address exists in our system, we\'ve sent a password reset link to your email.',
         'alert_reset_failed' => 'Password reset failed, reset code is either invalid or expired.',
         'alert_activation_failed' => 'Account activation failed, please try again.',
+        'alert_verification_expired' => 'This verification link has expired. Request a new one from the login page.',
     ],
     'settings' => [
         'text_password_heading' => 'Change Password',
@@ -161,6 +169,7 @@ return [
         'label_newsletter' => 'Keep me up-to-date with offers by email.',
 
         'alert_updated_success' => 'Details updated successfully.',
+        'alert_email_changed_verify' => 'Your email address was changed. We\'ve sent a verification link to the new address. Please verify it before signing in again.',
     ],
 
     'user_groups' => [
@@ -267,7 +276,7 @@ return [
 
         'alert_set_default' => 'Customer group set as default',
 
-        'help_approval' => 'Set whether new customers must be approved before they can login. An email will be sent to the customer with a link to confirm their account.',
+        'help_approval' => 'Set whether new customers must be approved by an administrator before they can login. Every new customer must also verify their email address using the link sent to them.',
     ],
 
     'customers' => [

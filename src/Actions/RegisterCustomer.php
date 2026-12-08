@@ -38,23 +38,29 @@ class RegisterCustomer
 
         Event::dispatch('igniter.user.register', [$customer, $data]);
 
-        if ($autoActivation) {
-            Auth::login($customer);
-        }
-
         return $this->customer = $customer;
     }
 
     public function activate(string $code)
     {
-        throw_unless($customer = Customer::whereActivationCode($code)->first(), new ApplicationException(
-            lang('igniter.user::default.reset.alert_activation_failed'),
-        ));
+        /** @var Customer|null $customer */
+        $customer = $code !== '' ? Customer::query()->whereActivationCode($code)->first() : null;
 
-        /** @var Customer $customer */
-        throw_unless($customer->completeActivation($code), new ApplicationException('User is already active!'));
+        throw_unless($customer && !$customer->hasVerifiedEmail(),
+            new ApplicationException(lang('igniter.user::default.reset.alert_activation_failed')),
+        );
 
-        Auth::login($customer);
+        throw_if($customer->emailVerificationCodeHasExpired(),
+            new ApplicationException(lang('igniter.user::default.reset.alert_verification_expired')),
+        );
+
+        throw_unless($customer->completeEmailVerification($code),
+            new ApplicationException(lang('igniter.user::default.reset.alert_activation_failed')),
+        );
+
+        if ($customer->is_activated && $customer->isEnabled()) {
+            Auth::login($customer);
+        }
 
         return $this->customer = $customer;
     }

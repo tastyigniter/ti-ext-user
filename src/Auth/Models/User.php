@@ -222,16 +222,19 @@ abstract class User extends Model implements \Illuminate\Contracts\Auth\Authenti
 
     public function getActivationCode()
     {
+        $activationCode = $this->generateActivationCode();
+
         $this->updateQuietly([
-            'activation_code' => $this->activation_code = $this->generateActivationCode(),
+            'activation_code' => $this->activation_code = static::hashActivationCode($activationCode),
             'activated_at' => null,
         ]);
 
-        return $this->activation_code;
+        return $activationCode;
     }
 
     /**
-     * Attempts to activate the given user by checking the activate code. If the user is activated already, an Exception is thrown.
+     * Attempts to activate the given user by checking the activate code.
+     * If the user is activated already, an Exception is thrown.
      * @param string $activationCode
      */
     public function completeActivation($activationCode): bool
@@ -240,7 +243,7 @@ abstract class User extends Model implements \Illuminate\Contracts\Auth\Authenti
             throw new SystemException('User is already active!');
         }
 
-        if ($activationCode == $this->activation_code) {
+        if ($this->checkActivationCode($activationCode)) {
             $this->updateQuietly([
                 'activation_code' => $this->activation_code = null,
                 'is_activated' => $this->is_activated = true,
@@ -253,10 +256,45 @@ abstract class User extends Model implements \Illuminate\Contracts\Auth\Authenti
         return false;
     }
 
-    protected function generateActivationCode()
+    /**
+     * Checks a plain activation code against the stored hash.
+     */
+    public function checkActivationCode(mixed $activationCode): bool
+    {
+        if (!is_string($activationCode) || $activationCode === '') {
+            return false;
+        }
+
+        if (!is_string($this->activation_code) || $this->activation_code === '') {
+            return false;
+        }
+
+        return hash_equals($this->activation_code, static::hashActivationCode($activationCode));
+    }
+
+    /**
+     * Hashes an activation code for storage and lookup.
+     */
+    public static function hashActivationCode(string $code): string
+    {
+        return hash('sha256', $code);
+    }
+
+    /**
+     * Scope to find a record by its plain activation code.
+     */
+    public function scopeWhereActivationCode($query, $code)
+    {
+        return $query->where('activation_code', static::hashActivationCode((string)$code));
+    }
+
+    /**
+     * Generate a unique plain activation code.
+     */
+    protected function generateActivationCode(): string
     {
         $random = str_random(42);
-        while ($this->newQuery()->where('activation_code', $random)->count() > 0) {
+        while ($this->newQuery()->where('activation_code', static::hashActivationCode($random))->count() > 0) {
             $random = str_random(42);
         }
 

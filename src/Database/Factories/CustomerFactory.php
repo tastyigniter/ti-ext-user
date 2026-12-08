@@ -26,6 +26,7 @@ class CustomerFactory extends Factory
             'customer_group_id' => $this->faker->numberBetween(1, 9999),
             'status' => true,
             'is_activated' => $this->faker->boolean(),
+            'email_verified_at' => now(),
             'ip_address' => $this->faker->ipv6(),
         ];
     }

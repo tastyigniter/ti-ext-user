@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Igniter\User\Tests\Http\Controllers;
 
+use Igniter\Cart\Models\Order;
 use Igniter\Flame\Exception\FlashException;
+use Igniter\User\Exceptions\EmailNotVerifiedException;
 use Igniter\User\Http\Controllers\Customers;
 use Igniter\User\Models\Customer;
 use Illuminate\Contracts\Auth\Access\Gate;
@@ -91,6 +93,55 @@ it('creates customer when send invite is unchecked and password provided', funct
         ->whereNull('reset_code')
         ->exists(),
     )->toBeTrue();
+});
+
+it('marks admin created customer as verified and claims guest orders', function(): void {
+    $order = Order::factory()->create(['customer_id' => null, 'email' => 'user@example.com']);
+
+    actingAsSuperUser()
+        ->post(route('igniter.user.customers', ['slug' => 'create']), [
+            'Customer' => [
+                'first_name' => 'John',
+                'last_name' => 'Doe',
+                'email' => 'user@example.com',
+                'send_invite' => 0,
+                'password' => 'password',
+                'password_confirm' => 'password',
+                'customer_group_id' => 1,
+                'newsletter' => 1,
+                'status' => 1,
+            ],
+        ], [
+            'X-Requested-With' => 'XMLHttpRequest',
+            'X-IGNITER-REQUEST-HANDLER' => 'onSave',
+        ]);
+
+    $customer = Customer::query()->where('email', 'user@example.com')->firstOrFail();
+    expect($customer->hasVerifiedEmail())->toBeTrue()
+        ->and($order->fresh()->customer_id)->toBe($customer->getKey());
+});
+
+it('does not reset email verification when an admin changes the email address', function(): void {
+    $customer = Customer::factory()->create(['email_verified_at' => now()]);
+
+    actingAsSuperUser()
+        ->patch(route('igniter.user.customers', ['slug' => 'edit/'.$customer->getKey()]), [
+            'Customer' => [
+                'first_name' => 'John',
+                'last_name' => 'Doe',
+                'email' => 'changed@example.com',
+                'customer_group_id' => 1,
+                'newsletter' => 1,
+                'status' => 1,
+            ],
+        ], [
+            'X-Requested-With' => 'XMLHttpRequest',
+            'X-IGNITER-REQUEST-HANDLER' => 'onSave',
+        ]);
+
+    expect($customer->fresh())
+        ->email->toBe('changed@example.com')
+        ->hasVerifiedEmail()->toBeTrue();
 });
 
 it('does not create customer when send invite is unchecked or password is missing', function(): void {
@@ -222,12 +273,32 @@ it('throws exception when unauthorized to impersonate customer', function(): voi
 });
 
 it('activates customer successfully', function(): void {
-    $customer = Customer::factory()->create(['is_activated' => false]);
+    $order = Order::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
+    $customer = Customer::factory()->create([
+        'email' => 'owner@example.com',
+        'is_activated' => false,
+        'email_verified_at' => null,
+    ]);
 
     $response = (new Customers)->edit_onActivate('context', $customer->getKey());
 
     expect($response)->toBeInstanceOf(RedirectResponse::class)
         ->and(flash()->messages()->first())
         ->level->toBe('success')
-        ->message->toBe(lang('igniter.user::default.customers.alert_activation_success'));
+        ->message->toBe(lang('igniter.user::default.customers.alert_activation_success'))
+        ->and($customer->fresh())
+        ->is_activated->toBeTrue()
+        ->hasVerifiedEmail()->toBeTrue()
+        ->and($order->fresh()->customer_id)->toBe($customer->getKey());
+});
+
+it('does not impersonate a customer whose email address is not verified', function(): void {
+    $customer = Customer::factory()->create(['email_verified_at' => null, 'is_activated' => true]);
+    $authGate = Mockery::mock(Gate::class);
+    $authGate->shouldReceive('inspect')->with('Admin.ImpersonateCustomers')->andReturnSelf();
+    $authGate->shouldReceive('allowed')->andReturnTrue();
+    app()->instance(Gate::class, $authGate);
+
+    expect(fn() => (new Customers)->onImpersonate('edit', $customer->getKey()))
+        ->toThrow(EmailNotVerifiedException::class);
 });
