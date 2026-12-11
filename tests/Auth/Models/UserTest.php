@@ -262,6 +262,18 @@ it('does not accept the stored hash as an activation code', function(): void {
         ->and($user->completeActivation(''))->toBeFalse();
 });
 
+it('rejects any activation code when no code is stored', function(?string $storedCode): void {
+    $user = Mockery::mock(User::class)->makePartial();
+    $user->is_activated = false;
+    $user->activation_code = $storedCode;
+
+    expect($user->checkActivationCode('valid_code'))->toBeFalse()
+        ->and($user->completeActivation('valid_code'))->toBeFalse();
+})->with([
+    'null' => [null],
+    'empty string' => [''],
+]);
+
 it('returns latest notifications', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
     $query = Mockery::mock(MorphMany::class);
@@ -277,7 +289,7 @@ it('refuses an empty or non-string password', function(string $modelClass, mixed
     $model = $modelClass::factory()->create();
     $hash = $model->getAuthPassword();
 
-    expect(fn() => $model->password = $password)->toThrow(InvalidArgumentException::class)
+    expect(fn(): mixed => $model->password = $password)->toThrow(InvalidArgumentException::class)
         ->and(fn() => $model->fill(['password' => $password]))->toThrow(InvalidArgumentException::class)
         ->and(fn() => $model->forceFill(['password' => $password]))->toThrow(InvalidArgumentException::class)
         ->and($model->refresh()->getAuthPassword())->toBe($hash);

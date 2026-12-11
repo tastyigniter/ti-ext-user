@@ -59,10 +59,9 @@ class CustomerAttribute extends BaseModelAttributesCondition
     /**
      * Checks whether the condition is TRUE for specified parameters
      * @param array $params Specifies a list of parameters as an associative array.
-     * @return bool
      */
     #[Override]
-    public function isTrue(&$params)
+    public function isTrue(&$params): bool
     {
         if (!$customer = array_get($params, 'customer')) {
             throw new AutomationException('Error evaluating the customer attribute condition: the customer object is not found in the condition parameters.');

@@ -32,7 +32,7 @@ it('sends a new verification link to an unverified customer', function(): void {
 });
 
 it('does not send a link to a verified, disabled or unknown customer', function(array $attributes): void {
-    if ($attributes) {
+    if ($attributes !== []) {
         Customer::factory()->create(array_merge(['email' => 'owner@example.com'], $attributes));
     }
 
