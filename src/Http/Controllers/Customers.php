@@ -117,16 +117,27 @@ class Customers extends AdminController
     {
         /** @var Customer $customer */
         $customer = $this->formFindModelObject($recordId);
-        $customer->completeActivation($customer->getActivationCode());
+        $customer->approveByAdmin();
 
         flash()->success(lang('igniter.user::default.customers.alert_activation_success'));
 
         return $this->redirectBack();
     }
 
+    /**
+     * Customers created by an administrator are trusted, so their email
+     * address counts as verified and their guest orders are claimed.
+     */
+    public function formBeforeCreate($model): void
+    {
+        if ($model instanceof Customer && !$model->hasVerifiedEmail()) {
+            $model->email_verified_at = $model->freshTimestamp();
+        }
+    }
+
     public function formExtendModel($model): void
     {
-        if ($model->exists && !$model->is_activated) {
+        if ($model->exists && (!$model->is_activated || !$model->hasVerifiedEmail())) {
             Template::setButton(lang('igniter.user::default.customers.button_activate'), [
                 'class' => 'btn btn-primary',
                 'data-request' => 'onActivate',

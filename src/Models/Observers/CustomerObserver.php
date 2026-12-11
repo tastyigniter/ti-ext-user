@@ -10,7 +10,9 @@ class CustomerObserver
 {
     public function created(Customer $customer): void
     {
-        $customer->saveCustomerGuestOrder();
+        if ($customer->hasVerifiedEmail()) {
+            $customer->saveCustomerGuestOrder();
+        }
     }
 
     public function saved(Customer $customer): void
@@ -18,7 +20,7 @@ class CustomerObserver
         $customer->restorePurgedValues();
 
         if ($customer->group && !$customer->group->requiresApproval() && ($customer->status && is_null($customer->is_activated))) {
-            $customer->completeActivation($customer->getActivationCode());
+            $customer->approve();
         }
 
         if (array_key_exists('addresses', $customer->getAttributes())) {

@@ -9,15 +9,25 @@ use Igniter\User\Models\CustomerGroup;
 use Igniter\User\Models\Observers\CustomerObserver;
 use Mockery;
 
-it('saves customer guest order on created', function(): void {
+it('saves customer guest order on created when the email address is verified', function(): void {
     $customer = Mockery::mock(Customer::class)->makePartial();
+    $customer->email_verified_at = now();
     $customer->shouldReceive('saveCustomerGuestOrder')->once();
 
     $observer = new CustomerObserver;
     $observer->created($customer);
 });
 
-it('completes activation if group does not require approval and status is true', function(): void {
+it('does not save customer guest order on created when the email address is not verified', function(): void {
+    $customer = Mockery::mock(Customer::class)->makePartial();
+    $customer->email_verified_at = null;
+    $customer->shouldReceive('saveCustomerGuestOrder')->never();
+
+    $observer = new CustomerObserver;
+    $observer->created($customer);
+});
+
+it('approves the customer if group does not require approval and status is true', function(): void {
     $customer = Mockery::mock(Customer::class)->makePartial();
     $group = Mockery::mock(CustomerGroup::class);
     $group->shouldReceive('requiresApproval')->andReturn(false);
@@ -25,7 +35,8 @@ it('completes activation if group does not require approval and status is true',
     $customer->is_activated = null;
     $customer->shouldReceive('extendableGet')->with('group')->andReturn($group);
     $customer->shouldReceive('restorePurgedValues')->once();
-    $customer->shouldReceive('completeActivation')->with(Mockery::type('string'))->once();
+    $customer->shouldReceive('approve')->once();
+    $customer->shouldReceive('completeActivation')->never();
     $customer->exists = true;
 
     $observer = new CustomerObserver;

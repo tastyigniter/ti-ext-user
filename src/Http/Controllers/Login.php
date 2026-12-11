@@ -173,9 +173,10 @@ class Login extends AdminController
         return (new Timebox)->call(function() use ($data): RedirectResponse {
             if ($user = User::query()->whereEmail($data['email'])->whereIsEnabled()->first()) {
                 /** @var User $user */
-                $user->resetPassword();
+                $resetCode = $user->resetPassword();
                 $user->mailSendResetPasswordRequest([
-                    'reset_link' => admin_url('login/reset?code='.$user->reset_code),
+                    'reset_code' => $resetCode,
+                    'reset_link' => admin_url('login/reset?code='.$resetCode),
                 ]);
             }
 
@@ -188,7 +189,7 @@ class Login extends AdminController
     public function onResetPassword(): RedirectResponse
     {
         $data = $this->validate(post(), [
-            'code' => ['required'],
+            'code' => ['required', 'string'],
             'password' => ['required', Password::min(8)->numbers()->symbols()->letters()->mixedCase(), 'same:password_confirm'],
             'password_confirm' => ['required'],
         ], [], [

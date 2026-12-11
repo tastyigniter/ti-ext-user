@@ -99,6 +99,27 @@ it('does not validates user credentials when password is missing', function(): v
 
     expect($result)->toBeFalse();
 });
+it('does not validate user credentials when password is not a non-empty string', function(mixed $password): void {
+    $user = User::factory()->create(['status' => 1]);
+    $user->forceFill(['password' => Hash::make('')])->save();
+    $provider = new UserProvider(['model' => User::class]);
+
+    expect($provider->validateCredentials($user, ['password' => $password]))->toBeFalse();
+})->with([
+    'empty string' => [''],
+    'false' => [false],
+    'true' => [true],
+    'zero' => [0],
+    'array' => [['password']],
+]);
+
+it('does not validate user credentials when password key is absent', function(): void {
+    $user = Mockery::mock(User::class);
+    $provider = Mockery::mock(UserProvider::class)->makePartial();
+
+    expect($provider->validateCredentials($user, ['email' => 'test@example.com']))->toBeFalse();
+});
+
 it('returns false if user salt is null', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
     $user->salt = null;

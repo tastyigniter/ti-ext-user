@@ -6,13 +6,20 @@ namespace Igniter\User\Tests\Auth;
 
 use Igniter\User\Auth\UserGuard;
 use Igniter\User\Models\User;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Auth\UserProvider;
 use Illuminate\Session\Store;
 use Mockery;
+use ReflectionProperty;
 
 it('logs in user and triggers before and after login events', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
     $guard = Mockery::mock(UserGuard::class)->makePartial()->shouldAllowMockingProtectedMethods();
+    $session = Mockery::mock(Store::class);
+    setObjectProtectedProperty($guard, 'session', $session);
+    (new ReflectionProperty(SessionGuard::class, 'name'))->setValue($guard, 'admin');
+    $session->shouldReceive('put')->withSomeOfArgs();
+    $session->shouldReceive('forget')->withSomeOfArgs();
     $user->shouldReceive('beforeLogin')->once();
     $user->shouldReceive('afterLogin')->once();
     $guard->shouldReceive('login')->passthru();

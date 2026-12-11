@@ -8,9 +8,11 @@ use Carbon\Carbon;
 use Igniter\Flame\Database\Builder;
 use Igniter\Flame\Database\Relations\MorphMany;
 use Igniter\Flame\Exception\SystemException;
+use Igniter\User\Models\Customer;
 use Igniter\User\Models\Notification;
 use Igniter\User\Models\User;
 use Illuminate\Support\Facades\Hash;
+use InvalidArgumentException;
 use Mockery;
 
 it('calls beforeLogin without errors', function(): void {
@@ -95,6 +97,47 @@ it('handles reset code collision by generating a new one', function(): void {
         ->and($user->reset_code)->toBe($resetCode);
 });
 
+it('stores only a hash of the reset code', function(): void {
+    $user = User::factory()->create();
+
+    $resetCode = $user->resetPassword();
+
+    $storedCode = User::query()->whereKey($user->getKey())->value('reset_code');
+
+    expect($storedCode)->toBe(User::hashResetCode($resetCode))
+        ->and($storedCode)->not->toBe($resetCode)
+        ->and($user->reset_code)->toBe($resetCode)
+        ->and($user->isDirty('reset_code'))->toBeFalse()
+        ->and(User::query()->whereResetCode($resetCode)->first()?->getKey())->toBe($user->getKey())
+        ->and(User::query()->whereResetCode($storedCode)->first())->toBeNull();
+});
+
+it('does not accept the stored reset code hash as a reset code', function(): void {
+    $user = new User;
+    $user->reset_code = User::hashResetCode('valid_code');
+    $user->reset_time = Carbon::now();
+
+    expect($user->checkResetPasswordCode($user->reset_code))->toBeFalse();
+});
+
+it('returns false when no reset code is set', function(): void {
+    $user = new User;
+    $user->reset_code = null;
+
+    expect($user->checkResetPasswordCode('valid_code'))->toBeFalse();
+});
+
+it('completes reset password end to end with the plain reset code', function(): void {
+    $user = User::factory()->create();
+    $resetCode = $user->resetPassword();
+
+    $found = User::query()->whereResetCode($resetCode)->first();
+
+    expect($found->completeResetPassword($resetCode, 'Pa$$w0rd!!!'))->toBeTrue()
+        ->and(Hash::check('Pa$$w0rd!!!', $found->fresh()->password))->toBeTrue()
+        ->and($found->fresh()->reset_code)->toBeNull();
+});
+
 it('clears reset password code and time', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
     $user->reset_code = 'some_code';
@@ -131,7 +174,7 @@ it('fails to complete reset password with invalid code', function(): void {
 
 it('returns true when reset code is valid and not expired', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
-    $user->reset_code = 'valid_code';
+    $user->reset_code = User::hashResetCode('valid_code');
     $user->reset_time = Carbon::now()->subMinutes(10);
 
     $result = $user->checkResetPasswordCode('valid_code');
@@ -141,7 +184,7 @@ it('returns true when reset code is valid and not expired', function(): void {
 
 it('returns false when reset code is invalid', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
-    $user->reset_code = 'valid_code';
+    $user->reset_code = User::hashResetCode('valid_code');
 
     $result = $user->checkResetPasswordCode('invalid_code');
 
@@ -150,7 +193,7 @@ it('returns false when reset code is invalid', function(): void {
 
 it('returns false when reset code is expired', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
-    $user->reset_code = 'valid_code';
+    $user->reset_code = User::hashResetCode('valid_code');
     $user->reset_time = Carbon::now()->subMinutes(1500);
     $user->shouldReceive('clearResetPasswordCode')->once();
 
@@ -166,7 +209,8 @@ it('generates a new activation code and sets activated_at to null', function(): 
 
     $activationCode = $user->getActivationCode();
 
-    expect($activationCode)->toBe($user->activation_code)
+    expect($user->activation_code)->toBe(hash('sha256', $activationCode))
+        ->and($user->activation_code)->not->toBe($activationCode)
         ->and($user->activated_at)->toBeNull();
 });
 
@@ -178,7 +222,7 @@ it('handles activation code collision by generating a new one', function(): void
     $activationCode = $user->getActivationCode();
 
     expect($activationCode)->not->toBeNull()
-        ->and($user->activation_code)->toBe($activationCode);
+        ->and($user->activation_code)->toBe(hash('sha256', $activationCode));
 });
 
 it('throws SystemException when user is already active', function(): void {
@@ -191,8 +235,8 @@ it('throws SystemException when user is already active', function(): void {
 it('returns true when activation code is correct and user is not active', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
     $user->is_activated = false;
-    $user->activation_code = 'valid_code';
-    $user->shouldReceive('newQuery->update')->andReturn(true);
+    $user->activation_code = hash('sha256', 'valid_code');
+    $user->shouldReceive('updateQuietly')->once()->andReturn(true);
 
     $result = $user->completeActivation('valid_code');
 
@@ -202,12 +246,33 @@ it('returns true when activation code is correct and user is not active', functi
 it('returns false when activation code is incorrect and user is not active', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
     $user->is_activated = false;
-    $user->activation_code = 'valid_code';
+    $user->activation_code = hash('sha256', 'valid_code');
 
     $result = $user->completeActivation('invalid_code');
 
     expect($result)->toBeFalse();
 });
+
+it('does not accept the stored hash as an activation code', function(): void {
+    $user = Mockery::mock(User::class)->makePartial();
+    $user->is_activated = false;
+    $user->activation_code = hash('sha256', 'valid_code');
+
+    expect($user->completeActivation(hash('sha256', 'valid_code')))->toBeFalse()
+        ->and($user->completeActivation(''))->toBeFalse();
+});
+
+it('rejects any activation code when no code is stored', function(?string $storedCode): void {
+    $user = Mockery::mock(User::class)->makePartial();
+    $user->is_activated = false;
+    $user->activation_code = $storedCode;
+
+    expect($user->checkActivationCode('valid_code'))->toBeFalse()
+        ->and($user->completeActivation('valid_code'))->toBeFalse();
+})->with([
+    'null' => [null],
+    'empty string' => [''],
+]);
 
 it('returns latest notifications', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
@@ -219,3 +284,38 @@ it('returns latest notifications', function(): void {
 
     expect($result)->toBe($query);
 });
+
+it('refuses an empty or non-string password', function(string $modelClass, mixed $password): void {
+    $model = $modelClass::factory()->create();
+    $hash = $model->getAuthPassword();
+
+    expect(fn(): mixed => $model->password = $password)->toThrow(InvalidArgumentException::class)
+        ->and(fn() => $model->fill(['password' => $password]))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => $model->forceFill(['password' => $password]))->toThrow(InvalidArgumentException::class)
+        ->and($model->refresh()->getAuthPassword())->toBe($hash);
+})->with([
+    'customer' => [Customer::class],
+    'user' => [User::class],
+])->with([
+    'empty string' => [''],
+    'false' => [false],
+    'zero' => [0],
+    'array' => [['secret']],
+]);
+
+it('accepts a null or non-empty string password', function(string $modelClass): void {
+    $model = $modelClass::factory()->create();
+
+    $model->password = 'new-password';
+    $model->save();
+
+    expect(Hash::check('new-password', $model->refresh()->getAuthPassword()))->toBeTrue();
+
+    $model->password = null;
+    $model->save();
+
+    expect($model->refresh()->getAuthPassword())->toBeNull();
+})->with([
+    'customer' => [Customer::class],
+    'user' => [User::class],
+]);
