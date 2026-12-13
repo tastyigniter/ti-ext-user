@@ -125,8 +125,9 @@ class Customers extends AdminController
     }
 
     /**
-     * Customers created by an administrator are trusted, so their email
-     * address counts as verified and their guest orders are claimed.
+     * Customers created by an administrator are trusted, so their email address
+     * counts as verified. Guest orders are not claimed: that happens when the
+     * customer proves control of the address, like by accepting the invite.
      */
     public function formBeforeCreate($model): void
     {
@@ -137,7 +138,7 @@ class Customers extends AdminController
 
     public function formExtendModel($model): void
     {
-        if ($model->exists && (!$model->is_activated || !$model->hasVerifiedEmail())) {
+        if ($model->exists && !$model->is_activated) {
             Template::setButton(lang('igniter.user::default.customers.button_activate'), [
                 'class' => 'btn btn-primary',
                 'data-request' => 'onActivate',

@@ -9,22 +9,37 @@ use Igniter\User\Models\CustomerGroup;
 use Igniter\User\Models\Observers\CustomerObserver;
 use Mockery;
 
-it('saves customer guest order on created when the email address is verified', function(): void {
-    $customer = Mockery::mock(Customer::class)->makePartial();
-    $customer->email_verified_at = now();
-    $customer->shouldReceive('saveCustomerGuestOrder')->once();
-
-    $observer = new CustomerObserver;
-    $observer->created($customer);
+it('does not define a created hook that claims guest data', function(): void {
+    expect(method_exists(CustomerObserver::class, 'created'))->toBeFalse();
 });
 
-it('does not save customer guest order on created when the email address is not verified', function(): void {
+it('invalidates email verification when the email address is changing', function(): void {
+    $customer = Mockery::mock(Customer::class)->makePartial();
+    $customer->shouldReceive('isChangingEmail')->andReturnTrue();
+    $customer->shouldReceive('invalidateEmailVerification')->once();
+
+    (new CustomerObserver)->updating($customer);
+});
+
+it('does not invalidate email verification when the email address is unchanged', function(): void {
+    $customer = Mockery::mock(Customer::class)->makePartial();
+    $customer->shouldReceive('isChangingEmail')->andReturnFalse();
+    $customer->shouldReceive('invalidateEmailVerification')->never();
+
+    (new CustomerObserver)->updating($customer);
+});
+
+it('revokes tokens when the email address changed and is no longer verified', function(): void {
+    $tokens = Mockery::mock();
+    $tokens->shouldReceive('delete')->once();
+
     $customer = Mockery::mock(Customer::class)->makePartial();
     $customer->email_verified_at = null;
-    $customer->shouldReceive('saveCustomerGuestOrder')->never();
+    $customer->shouldReceive('wasChanged')->with('status')->andReturnFalse();
+    $customer->shouldReceive('wasChanged')->with('email')->andReturnTrue();
+    $customer->shouldReceive('tokens')->andReturn($tokens);
 
-    $observer = new CustomerObserver;
-    $observer->created($customer);
+    (new CustomerObserver)->updated($customer);
 });
 
 it('approves the customer if group does not require approval and status is true', function(): void {
@@ -60,6 +75,7 @@ it('revokes tokens when customer is disabled', function(): void {
     $customer = Mockery::mock(Customer::class)->makePartial();
     $customer->status = false;
     $customer->shouldReceive('wasChanged')->with('status')->andReturnTrue();
+    $customer->shouldReceive('wasChanged')->with('email')->andReturnFalse();
     $customer->shouldReceive('tokens')->andReturn($tokens);
 
     (new CustomerObserver)->updated($customer);
@@ -68,6 +84,7 @@ it('revokes tokens when customer is disabled', function(): void {
 it('does not revoke tokens when customer status is unchanged', function(): void {
     $customer = Mockery::mock(Customer::class)->makePartial();
     $customer->shouldReceive('wasChanged')->with('status')->andReturnFalse();
+    $customer->shouldReceive('wasChanged')->with('email')->andReturnFalse();
     $customer->shouldNotReceive('tokens');
 
     (new CustomerObserver)->updated($customer);
@@ -77,6 +94,7 @@ it('does not revoke tokens when customer is enabled', function(): void {
     $customer = Mockery::mock(Customer::class)->makePartial();
     $customer->status = true;
     $customer->shouldReceive('wasChanged')->with('status')->andReturnTrue();
+    $customer->shouldReceive('wasChanged')->with('email')->andReturnFalse();
     $customer->shouldNotReceive('tokens');
 
     (new CustomerObserver)->updated($customer);

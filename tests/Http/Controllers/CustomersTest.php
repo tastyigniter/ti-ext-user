@@ -95,7 +95,7 @@ it('creates customer when send invite is unchecked and password provided', funct
     )->toBeTrue();
 });
 
-it('marks admin created customer as verified and claims guest orders', function(): void {
+it('marks admin created customer as verified without claiming guest orders', function(): void {
     $order = Order::factory()->create(['customer_id' => null, 'email' => 'user@example.com']);
 
     actingAsSuperUser()
@@ -118,11 +118,12 @@ it('marks admin created customer as verified and claims guest orders', function(
 
     $customer = Customer::query()->where('email', 'user@example.com')->firstOrFail();
     expect($customer->hasVerifiedEmail())->toBeTrue()
-        ->and($order->fresh()->customer_id)->toBe($customer->getKey());
+        ->and($order->fresh()->customer_id)->toBeNull();
 });
 
-it('does not reset email verification when an admin changes the email address', function(): void {
+it('resets email verification without claiming guest orders when an admin changes the email address', function(): void {
     $customer = Customer::factory()->create(['email_verified_at' => now()]);
+    $order = Order::factory()->create(['customer_id' => null, 'email' => 'changed@example.com']);
 
     actingAsSuperUser()
         ->patch(route('igniter.user.customers', ['slug' => 'edit/'.$customer->getKey()]), [
@@ -141,7 +142,8 @@ it('does not reset email verification when an admin changes the email address', 
 
     expect($customer->fresh())
         ->email->toBe('changed@example.com')
-        ->hasVerifiedEmail()->toBeTrue();
+        ->hasVerifiedEmail()->toBeFalse()
+        ->and($order->fresh()->customer_id)->toBeNull();
 });
 
 it('does not create customer when send invite is unchecked or password is missing', function(): void {
@@ -272,7 +274,7 @@ it('throws exception when unauthorized to impersonate customer', function(): voi
     (new Customers)->onImpersonate('edit', $customer->getKey());
 });
 
-it('activates customer successfully', function(): void {
+it('activates customer without verifying the email address or claiming guest orders', function(): void {
     $order = Order::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
     $customer = Customer::factory()->create([
         'email' => 'owner@example.com',
@@ -288,8 +290,8 @@ it('activates customer successfully', function(): void {
         ->message->toBe(lang('igniter.user::default.customers.alert_activation_success'))
         ->and($customer->fresh())
         ->is_activated->toBeTrue()
-        ->hasVerifiedEmail()->toBeTrue()
-        ->and($order->fresh()->customer_id)->toBe($customer->getKey());
+        ->hasVerifiedEmail()->toBeFalse()
+        ->and($order->fresh()->customer_id)->toBeNull();
 });
 
 it('does not impersonate a customer whose email address is not verified', function(): void {
