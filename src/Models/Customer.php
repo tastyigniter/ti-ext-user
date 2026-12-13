@@ -25,6 +25,7 @@ use Igniter\User\Models\Concerns\SendsInvite;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Notifications\DatabaseNotificationCollection;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Event;
 use Override;
 
 /**
@@ -318,6 +319,15 @@ class Customer extends AuthUserModel
             ->isPast();
     }
 
+    /**
+     * Verifies the email address with the code that was emailed to it. A code is
+     * only ever valid for the address it was sent to: changing the email address
+     * clears any pending code (see invalidateEmailVerification()).
+     *
+     * Guest data is not claimed here. A verification link proves control of the
+     * email address but not that the person clicking it set the account password,
+     * so callers claim guest data only once both are proven.
+     */
     public function completeEmailVerification(string $code): bool
     {
         if (!$this->checkActivationCode($code) || $this->emailVerificationCodeHasExpired()) {
@@ -329,6 +339,10 @@ class Customer extends AuthUserModel
         return true;
     }
 
+    /**
+     * Marks the current email address as verified. This does not claim guest data,
+     * call saveCustomerGuestOrder() where ownership of the address is proven.
+     */
     public function markEmailAsVerified(): void
     {
         $this->updateQuietly([
@@ -336,14 +350,50 @@ class Customer extends AuthUserModel
             'activation_code' => $this->activation_code = null,
             'email_verification_sent_at' => $this->email_verification_sent_at = null,
         ]);
-
-        $this->saveCustomerGuestOrder();
     }
 
     public function markEmailAsUnverified(): void
     {
         $this->updateQuietly([
             'email_verified_at' => $this->email_verified_at = null,
+        ]);
+    }
+
+    /**
+     * Whether the email address is being changed to a different address.
+     */
+    public function isChangingEmail(): bool
+    {
+        if (!$this->exists || !$this->isDirty('email')) {
+            return false;
+        }
+
+        return strtolower((string)$this->getRawOriginal('email')) !== strtolower((string)$this->getAttributes()['email']);
+    }
+
+    /**
+     * Resets the verification state for a new email address: the address is
+     * unverified and pending verification and password reset codes, which were
+     * sent to the previous address, can no longer be used.
+     */
+    public function invalidateEmailVerification(): void
+    {
+        $this->email_verified_at = null;
+        $this->activation_code = null;
+        $this->email_verification_sent_at = null;
+        $this->reset_code = null;
+        $this->reset_time = null;
+    }
+
+    /**
+     * Signs out everywhere: revokes API tokens and remember-me cookies.
+     */
+    public function revokeSessions(): void
+    {
+        $this->tokens()->delete();
+
+        $this->updateQuietly([
+            'remember_token' => $this->remember_token = null,
         ]);
     }
 
@@ -355,26 +405,37 @@ class Customer extends AuthUserModel
         ]);
     }
 
+    /**
+     * Approves the account. An admin approval is not proof that the registrant owns
+     * the email address, so it neither verifies the address nor claims guest data.
+     */
     public function approveByAdmin(): void
     {
         $this->approve();
-
-        $this->hasVerifiedEmail()
-            ? $this->saveCustomerGuestOrder()
-            : $this->markEmailAsVerified();
     }
 
     #[Override]
     public function completeResetPassword($code, $password)
     {
+        $wasVerified = $this->hasVerifiedEmail();
+
         if (!$result = parent::completeResetPassword($code, $password)) {
             return $result;
         }
 
-        // The reset code was delivered to the email address, so it proves ownership.
-        if (!$this->hasVerifiedEmail()) {
+        // The reset code was delivered to the email address, so it proves ownership,
+        // and the email owner has just replaced the password. Sign out any session
+        // or token created with the previous password.
+        if (!$wasVerified) {
             $this->markEmailAsVerified();
         }
+
+        $this->revokeSessions();
+        $this->saveCustomerGuestOrder();
+
+        // When the account was unverified, credentials linked to it before now (like
+        // social sign-in accounts) were not proven to belong to the email owner.
+        Event::dispatch('igniter.user.customerPasswordReset', [$this, $wasVerified]);
 
         return $result;
     }

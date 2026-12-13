@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Igniter\User\Tests\Models;
 
+use Igniter\Api\Models\Token;
 use Igniter\Cart\Models\Order;
 use Igniter\Flame\Database\Builder;
 use Igniter\Flame\Database\Traits\Purgeable;
@@ -19,6 +20,7 @@ use Igniter\User\Models\Concerns\SendsInvite;
 use Igniter\User\Models\Customer;
 use Igniter\User\Models\CustomerGroup;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Mockery;
 
@@ -340,12 +342,13 @@ it('does not claim guest data when an unverified customer is created', function(
         ->and($address->fresh()->customer_id)->toBeNull();
 });
 
-it('claims guest data when a verified customer is created', function(): void {
+it('does not claim guest data when a verified customer is created', function(): void {
     $order = Order::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
 
     $customer = Customer::factory()->create(['email' => 'owner@example.com', 'email_verified_at' => now()]);
 
-    expect($order->fresh()->customer_id)->toBe($customer->getKey());
+    expect($customer->hasVerifiedEmail())->toBeTrue()
+        ->and($order->fresh()->customer_id)->toBeNull();
 });
 
 it('does not allow email verification fields to be mass assigned', function(): void {
@@ -369,7 +372,7 @@ it('generates an email verification code and records when it was sent', function
         ->and($customer->emailVerificationCodeHasExpired())->toBeFalse();
 });
 
-it('verifies the email address and claims guest data with a valid code', function(): void {
+it('verifies the email address with a valid code without claiming guest data', function(): void {
     $order = Order::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
     $reservation = Reservation::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
     $customer = Customer::factory()->create(['email' => 'owner@example.com', 'email_verified_at' => null]);
@@ -382,8 +385,8 @@ it('verifies the email address and claims guest data with a valid code', functio
     expect($customer->hasVerifiedEmail())->toBeTrue()
         ->and($customer->activation_code)->toBeNull()
         ->and($customer->email_verification_sent_at)->toBeNull()
-        ->and($order->fresh()->customer_id)->toBe($customer->getKey())
-        ->and($reservation->fresh()->customer_id)->toBe($customer->getKey());
+        ->and($order->fresh()->customer_id)->toBeNull()
+        ->and($reservation->fresh()->customer_id)->toBeNull();
 });
 
 it('does not verify the email address with a wrong, empty or expired code', function(): void {
@@ -424,7 +427,7 @@ it('approves the customer without verifying the email address', function(): void
         ->and($order->fresh()->customer_id)->toBeNull();
 });
 
-it('approves, verifies and claims guest data when approved by an admin', function(): void {
+it('approves without verifying the email address or claiming guest data when approved by an admin', function(): void {
     $order = Order::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
     $customer = Customer::factory()->create([
         'email' => 'owner@example.com', 'is_activated' => false, 'email_verified_at' => null,
@@ -434,11 +437,11 @@ it('approves, verifies and claims guest data when approved by an admin', functio
 
     $customer = $customer->fresh();
     expect($customer->is_activated)->toBeTrue()
-        ->and($customer->hasVerifiedEmail())->toBeTrue()
-        ->and($order->fresh()->customer_id)->toBe($customer->getKey());
+        ->and($customer->hasVerifiedEmail())->toBeFalse()
+        ->and($order->fresh()->customer_id)->toBeNull();
 });
 
-it('claims guest data when an already verified customer is approved by an admin', function(): void {
+it('does not claim guest data when an already verified customer is approved by an admin', function(): void {
     $customer = Customer::factory()->create([
         'email' => 'owner@example.com', 'is_activated' => false, 'email_verified_at' => now(),
     ]);
@@ -446,7 +449,8 @@ it('claims guest data when an already verified customer is approved by an admin'
 
     $customer->approveByAdmin();
 
-    expect($order->fresh()->customer_id)->toBe($customer->getKey());
+    expect($customer->fresh()->is_activated)->toBeTrue()
+        ->and($order->fresh()->customer_id)->toBeNull();
 });
 
 it('marks the email address unverified', function(): void {
@@ -669,4 +673,107 @@ it('completes customer reset password end to end with the plain reset code', fun
         ->and($found?->getKey())->toBe($customer->getKey())
         ->and($found->completeResetPassword($resetCode, 'Pa$$w0rd!!!'))->toBeTrue()
         ->and(Hash::check('Pa$$w0rd!!!', $customer->fresh()->password))->toBeTrue();
+});
+
+it('claims guest data and signs out other sessions after a password reset of a verified customer', function(): void {
+    Event::fake(['igniter.user.customerPasswordReset']);
+    $customer = Customer::factory()->create(['email' => 'owner@example.com', 'email_verified_at' => now()]);
+    $order = Order::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
+    Token::createToken($customer, 'device', ['*']);
+    Customer::query()->whereKey($customer->getKey())->update(['remember_token' => 'remembered']);
+    $code = $customer->resetPassword();
+
+    expect($customer->fresh()->completeResetPassword($code, 'new-password'))->toBeTrue();
+
+    expect($order->fresh()->customer_id)->toBe($customer->getKey())
+        ->and($customer->tokens()->count())->toBe(0)
+        ->and($customer->fresh()->remember_token)->toBeNull();
+
+    Event::assertDispatched('igniter.user.customerPasswordReset', fn($event, $payload): bool => $payload[0]->is($customer) && $payload[1] === true);
+});
+
+it('reports that the customer was unverified when the password is reset', function(): void {
+    Event::fake(['igniter.user.customerPasswordReset']);
+    $customer = Customer::factory()->create(['email_verified_at' => null]);
+    $code = $customer->resetPassword();
+
+    $customer->fresh()->completeResetPassword($code, 'new-password');
+
+    Event::assertDispatched('igniter.user.customerPasswordReset', fn($event, $payload): bool => $payload[1] === false);
+});
+
+it('does not claim guest data with a wrong password reset code', function(): void {
+    $customer = Customer::factory()->create(['email' => 'owner@example.com', 'email_verified_at' => null]);
+    $order = Order::factory()->create(['customer_id' => null, 'email' => 'owner@example.com']);
+    $customer->resetPassword();
+
+    expect($customer->fresh()->completeResetPassword('wrong-code', 'new-password'))->toBeFalse()
+        ->and($customer->fresh()->hasVerifiedEmail())->toBeFalse()
+        ->and($order->fresh()->customer_id)->toBeNull();
+});
+
+it('resets email verification and pending codes when the email address changes', function(): void {
+    $customer = Customer::factory()->create(['email' => 'attacker@example.com', 'email_verified_at' => now()]);
+    $customer->generateEmailVerificationCode();
+    $customer->resetPassword();
+    Token::createToken($customer, 'device', ['*']);
+
+    $customer = $customer->fresh();
+    $customer->email = 'victim@example.com';
+    $customer->save();
+
+    $customer = $customer->fresh();
+    expect($customer->email)->toBe('victim@example.com')
+        ->and($customer->hasVerifiedEmail())->toBeFalse()
+        ->and($customer->activation_code)->toBeNull()
+        ->and($customer->email_verification_sent_at)->toBeNull()
+        ->and($customer->reset_code)->toBeNull()
+        ->and($customer->reset_time)->toBeNull()
+        ->and($customer->tokens()->count())->toBe(0);
+});
+
+it('keeps email verification when only the letter case of the email address changes', function(): void {
+    $customer = Customer::factory()->create(['email' => 'owner@example.com', 'email_verified_at' => now()]);
+    Token::createToken($customer, 'device', ['*']);
+
+    $customer->email = 'Owner@Example.com';
+    $customer->save();
+
+    expect($customer->fresh()->hasVerifiedEmail())->toBeTrue()
+        ->and($customer->tokens()->count())->toBe(1);
+});
+
+it('keeps email verification when other details change', function(): void {
+    $customer = Customer::factory()->create(['email_verified_at' => now()]);
+
+    $customer->first_name = 'Changed';
+    $customer->save();
+
+    expect($customer->fresh()->hasVerifiedEmail())->toBeTrue();
+});
+
+it('does not verify a changed email address with a code sent to the previous address', function(): void {
+    $order = Order::factory()->create(['customer_id' => null, 'email' => 'victim@example.com']);
+    $customer = Customer::factory()->create(['email' => 'attacker@example.com', 'email_verified_at' => null]);
+    $code = $customer->generateEmailVerificationCode();
+
+    $customer->email = 'victim@example.com';
+    $customer->save();
+
+    expect($customer->fresh()->completeEmailVerification($code))->toBeFalse()
+        ->and($customer->fresh()->hasVerifiedEmail())->toBeFalse()
+        ->and($order->fresh()->customer_id)->toBeNull();
+});
+
+it('does not claim guest data with a password reset code sent to the previous address', function(): void {
+    $order = Order::factory()->create(['customer_id' => null, 'email' => 'victim@example.com']);
+    $customer = Customer::factory()->create(['email' => 'attacker@example.com', 'email_verified_at' => now()]);
+    $code = $customer->resetPassword();
+
+    $customer = $customer->fresh();
+    $customer->email = 'victim@example.com';
+    $customer->save();
+
+    expect($customer->fresh()->completeResetPassword($code, 'new-password'))->toBeFalse()
+        ->and($order->fresh()->customer_id)->toBeNull();
 });
