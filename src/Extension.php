@@ -23,6 +23,7 @@ use Igniter\User\Classes\BladeExtension;
 use Igniter\User\Classes\PermissionManager;
 use Igniter\User\Classes\RouteRegistrar;
 use Igniter\User\Console\Commands\AllocatorCommand;
+use Igniter\User\Console\Commands\ClearEmptyPasswordsCommand;
 use Igniter\User\Console\Commands\ClearUserStateCommand;
 use Igniter\User\Facades\Auth;
 use Igniter\User\FormWidgets\PermissionEditor;
@@ -90,6 +91,7 @@ class Extension extends BaseExtension
 
         $this->registerConsoleCommand('igniter.assignable.allocator', AllocatorCommand::class);
         $this->registerConsoleCommand('igniter.user-state.clear', ClearUserStateCommand::class);
+        $this->registerConsoleCommand('igniter.user.clear-empty-passwords', ClearEmptyPasswordsCommand::class);
 
         $this->registerBladeDirectives();
         $this->registerSystemSettings();

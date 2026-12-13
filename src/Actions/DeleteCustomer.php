@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Igniter\User\Actions;
 
 use Igniter\Flame\Exception\ApplicationException;
+use Igniter\User\Auth\UserProvider;
 use Igniter\User\Facades\Auth;
 use Igniter\User\Models\Customer;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Validation\ValidationException;
 
@@ -21,7 +21,7 @@ class DeleteCustomer
             lang('igniter.user::default.alert_delete_account_impersonating'),
         ));
 
-        if (!is_null($password) && !Hash::check($password, (string)$customer->password)) {
+        if (!is_null($password) && !UserProvider::checkPassword($password, $customer->password)) {
             throw ValidationException::withMessages([
                 'password' => lang('igniter.user::default.alert_delete_account_password'),
             ]);

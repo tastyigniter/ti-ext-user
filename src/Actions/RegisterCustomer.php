@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Igniter\User\Actions;
 
 use Igniter\Flame\Exception\ApplicationException;
+use Igniter\User\Auth\UserProvider;
 use Igniter\User\Facades\Auth;
 use Igniter\User\Models\Customer;
 use Igniter\User\Models\CustomerGroup;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Hash;
 
 class RegisterCustomer
 {
@@ -136,7 +136,6 @@ class RegisterCustomer
 
     protected function passwordMatches(Customer $customer, string $password): bool
     {
-        return $password !== '' && is_string($customer->password) && $customer->password !== ''
-            && Hash::check($password, $customer->password);
+        return UserProvider::checkPassword($password, $customer->password);
     }
 }
