@@ -30,7 +30,11 @@ class Login extends AdminController
 
     public function __construct()
     {
-        $this->middleware('throttle:'.config('igniter-auth.rateLimiter', '6,1'));
+        // Only sign-in and reset submissions count towards the limit, not page loads.
+        if (request()->isMethod('POST')) {
+            $this->middleware('throttle:'.config('igniter-auth.rateLimiter', '6,1'));
+        }
+
         parent::__construct();
     }
 

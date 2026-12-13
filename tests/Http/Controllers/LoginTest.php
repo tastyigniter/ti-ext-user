@@ -14,6 +14,7 @@ use Igniter\User\Http\Controllers\Login;
 use Igniter\User\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Sleep;
@@ -300,4 +301,30 @@ it('resets password fails if code does not match', function(): void {
     $this->expectException(ValidationException::class);
 
     (new Login)->onResetPassword();
+});
+
+it('does not count page loads towards the login rate limit', function(): void {
+    Cache::flush();
+    config(['igniter-auth.rateLimiter' => '2,1']);
+
+    foreach (range(1, 4) as $attempt) {
+        $this->get(route('igniter.admin.login'))->assertOk();
+    }
+});
+
+it('limits login submissions', function(): void {
+    Cache::flush();
+    config(['igniter-auth.rateLimiter' => '2,1']);
+    $submit = fn() => $this->post(route('igniter.admin.login'), [
+        'email' => 'nobody@example.com',
+        'password' => 'wrong_password',
+    ], [
+        'X-Requested-With' => 'XMLHttpRequest',
+        'X-IGNITER-REQUEST-HANDLER' => 'onLogin',
+    ]);
+
+    $statuses = collect(range(1, 4))->map(fn() => $submit()->status());
+
+    expect($statuses->first())->toBe(406)
+        ->and($statuses->last())->toBe(429);
 });
