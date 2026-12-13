@@ -225,7 +225,7 @@ it('remembers the registering browser when a customer registers', function(): vo
     expect(RegisterCustomer::isRegistrant($customer))->toBeTrue();
 });
 
-it('does not verify a pending code after the email address was changed to someone else\'s', function(): void {
+it("does not verify a pending code after the email address was changed to someone else's", function(): void {
     // GHSA-9cqm-jqr2-57x3: register with your own address, change the address to the
     // victim's (e.g. through PATCH /api/customers/{id}) and use the code sent to your own.
     $order = Order::factory()->create(['customer_id' => null, 'email' => 'victim@example.com']);
