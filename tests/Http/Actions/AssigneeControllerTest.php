@@ -52,6 +52,20 @@ it('does not apply scope on list query when user has global scope', function(): 
     $assigneeController->assigneeApplyScope($query);
 });
 
+it('does not apply scope on list query for a super user with a restricted scope', function(): void {
+    $controller = resolve(Menus::class);
+    $user = Mockery::mock(User::class)->makePartial();
+    $query = Mockery::mock(Builder::class);
+    $user->shouldReceive('isSuperUser')->andReturn(true);
+    $user->shouldReceive('hasGlobalAssignableScope')->andReturn(false);
+    $user->shouldReceive('hasRestrictedAssignableScope')->andReturn(true);
+    $controller->setUser($user);
+    $query->shouldReceive('whereInAssignToGroup')->never();
+    $query->shouldReceive('whereAssignTo')->never();
+
+    (new AssigneeController($controller))->assigneeApplyScope($query);
+});
+
 it('removes delete button from toolbar when user does not have global scope', function(): void {
     $controller = resolve(Menus::class);
     $user = Mockery::mock(User::class)->makePartial();

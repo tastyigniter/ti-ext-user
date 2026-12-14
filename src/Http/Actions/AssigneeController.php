@@ -64,7 +64,7 @@ class AssigneeController extends ControllerAction
     {
         $user = $this->controller->getUser();
 
-        if ($user->hasGlobalAssignableScope()) {
+        if ($this->assigneeSeesAll($user)) {
             return;
         }
 
@@ -75,9 +75,17 @@ class AssigneeController extends ControllerAction
         }
     }
 
+    /**
+     * Super users are held back by no assignee scope, whatever their sale permission says.
+     */
+    protected function assigneeSeesAll($user): bool
+    {
+        return $user->isSuperUser() || $user->hasGlobalAssignableScope();
+    }
+
     protected function assigneeBindToolbarEvents()
     {
-        if ($this->controller->getUser()->hasGlobalAssignableScope()) {
+        if ($this->assigneeSeesAll($this->controller->getUser())) {
             return;
         }
 
@@ -101,7 +109,8 @@ class AssigneeController extends ControllerAction
             });
 
             Event::listen('admin.filter.extendScopesBefore', function($widget): void {
-                if ($this->controller->getUser()->hasRestrictedAssignableScope()) {
+                $user = $this->controller->getUser();
+                if (!$this->assigneeSeesAll($user) && $user->hasRestrictedAssignableScope()) {
                     unset($widget->scopes['assignee']);
                 }
             });
