@@ -226,6 +226,21 @@ it('logs in successfully with valid credentials and redirects to custom url', fu
     expect($response->getTargetUrl())->toBe('http://localhost/admin/orders');
 });
 
+it('logs in to the dashboard, not to an intended storefront page', function(string $intended, string $expected): void {
+    $data = ['email' => 'test@example.com', 'password' => 'password'];
+    request()->request->add($data);
+    AdminAuth::shouldReceive('check')->andReturnFalse();
+    AdminAuth::shouldReceive('attempt')->with($data, true)->andReturnTrue();
+    redirect()->setIntendedUrl($intended);
+
+    $response = (new Login)->onLogin();
+
+    expect($response->getTargetUrl())->toBe($expected);
+})->with([
+    'storefront page' => ['http://localhost/register', 'http://localhost/admin/dashboard'],
+    'admin page' => ['http://localhost/admin/orders', 'http://localhost/admin/orders'],
+]);
+
 it('fails to log in with invalid credentials', function(): void {
     $data = ['email' => 'test@example.com', 'password' => 'wrong_password'];
     request()->request->add($data);

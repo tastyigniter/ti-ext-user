@@ -161,9 +161,17 @@ class Login extends AdminController
 
         session()->regenerate();
 
-        return ($redirectUrl = input('redirect'))
-            ? AdminHelper::redirect($redirectUrl)
-            : AdminHelper::redirectIntended('dashboard');
+        if ($redirectUrl = input('redirect')) {
+            return AdminHelper::redirect($redirectUrl);
+        }
+
+        // The storefront shares the session: leave its intended URL for the customer and go to the dashboard
+        $intendedUrl = redirect()->getIntendedUrl();
+        if ($intendedUrl && !str_starts_with($intendedUrl, rtrim(admin_url(), '/').'/') && $intendedUrl !== admin_url()) {
+            return AdminHelper::redirect('dashboard');
+        }
+
+        return AdminHelper::redirectIntended('dashboard');
     }
 
     public function onRequestResetPassword(): RedirectResponse
