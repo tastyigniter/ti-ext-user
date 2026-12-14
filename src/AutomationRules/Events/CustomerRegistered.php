@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Igniter\User\AutomationRules\Events;
 
 use Igniter\Automation\Classes\BaseEvent;
+use Igniter\User\Models\Customer;
 use Override;
 
 class CustomerRegistered extends BaseEvent
@@ -22,6 +23,8 @@ class CustomerRegistered extends BaseEvent
     #[Override]
     public static function makeParamsFromEvent(array $args, $eventName = null): array
     {
-        return $args;
+        $customer = array_get($args, 0);
+
+        return $customer instanceof Customer ? $customer->mailGetData() : [];
     }
 }
