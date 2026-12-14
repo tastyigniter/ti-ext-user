@@ -8,10 +8,8 @@ use Exception;
 use Igniter\Admin\Classes\AdminController;
 use Igniter\Admin\Http\Actions\FormController;
 use Igniter\Admin\Http\Actions\ListController;
-use Igniter\Admin\Widgets\Form;
 use Igniter\Admin\Widgets\Toolbar;
 use Igniter\System\Classes\ControllerAction;
-use Igniter\User\Models\Concerns\Assignable;
 use Illuminate\Support\Facades\Event;
 
 class AssigneeController extends ControllerAction
@@ -123,22 +121,6 @@ class AssigneeController extends ControllerAction
             $this->controller->bindEvent('admin.controller.extendFormQuery', function($query): void {
                 if ($this->getConfig('applyScopeOnFormQuery', true)) {
                     $this->assigneeApplyScope($query);
-                }
-            });
-
-            Event::listen('admin.form.extendFields', function(Form $widget): void {
-                $assignable = $widget->model;
-                $user = $this->controller->getUser();
-
-                if (
-                    is_a($widget->getController(), ((object)$this->controller)::class)
-                    && in_array(Assignable::class, class_uses_recursive($widget->model !== null ? $widget->model::class : self::class))
-                    && $assignable->hasAssignToGroup()
-                    && !$assignable->hasAssignTo()
-                    && !$assignable->assignee_group->autoAssignEnabled()
-                    && !$assignable->cannotAssignToStaff($user)
-                ) {
-                    $assignable->assignTo($user);
                 }
             });
         }
