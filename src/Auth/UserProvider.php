@@ -67,10 +67,8 @@ class UserProvider implements \Illuminate\Contracts\Auth\UserProvider
     #[Override]
     public function validateCredentials(Authenticatable $user, array $credentials): bool
     {
-        // Only a non-empty string can match a password. Other types (false, 0, arrays)
-        // would be coerced by password_verify(), so false would match a hash of ''.
         $plain = $credentials['password'] ?? null;
-        if (!is_string($plain) || $plain === '') {
+        if (!static::isAcceptablePassword($plain)) {
             return false;
         }
 
@@ -83,7 +81,33 @@ class UserProvider implements \Illuminate\Contracts\Auth\UserProvider
             ])->save();
         }
 
-        return Hash::check($plain, $user->getAuthPassword());
+        return static::checkPassword($plain, $user->getAuthPassword());
+    }
+
+    /**
+     * Whether a plain value may be checked against a password hash at all.
+     *
+     * Only a non-empty string without NUL bytes qualifies. Other types (false, 0,
+     * arrays) are coerced by password_verify(), so false would match a hash of ''.
+     * Bcrypt stops reading at the first NUL byte, so "\0anything" would also match
+     * a hash of ''.
+     */
+    public static function isAcceptablePassword(mixed $plain): bool
+    {
+        return is_string($plain) && $plain !== '' && !str_contains($plain, "\0");
+    }
+
+    /**
+     * Checks a plain password against a stored hash, refusing values that would
+     * match a hash of an empty password.
+     */
+    public static function checkPassword(mixed $plain, mixed $hashedValue): bool
+    {
+        if (!static::isAcceptablePassword($plain) || !is_string($hashedValue) || $hashedValue === '') {
+            return false;
+        }
+
+        return Hash::check($plain, $hashedValue);
     }
 
     public function hasShaPassword(Authenticatable $user, array $credentials): bool

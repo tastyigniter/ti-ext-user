@@ -11,6 +11,7 @@ use Igniter\Flame\Database\Traits\Purgeable;
 use Igniter\Flame\Exception\ApplicationException;
 use Igniter\Flame\Exception\SystemException;
 use Igniter\Reservation\Models\Reservation;
+use Igniter\System\Mail\AnonymousTemplateMailable;
 use Igniter\System\Models\Concerns\SendsMailTemplate;
 use Igniter\System\Models\Concerns\Switchable;
 use Igniter\User\Exceptions\CustomerNotApprovedException;
@@ -22,6 +23,7 @@ use Igniter\User\Models\CustomerGroup;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Mockery;
 
 it('returns dropdown options for enabled customers', function(): void {
@@ -523,6 +525,7 @@ it('sends registration email to customer and admin if settings allow', function(
         'account_login_link' => null,
     ];
     $customer = Mockery::mock(Customer::class)->makePartial();
+    $customer->is_activated = true;
     $customer->shouldReceive('mailSend')->with('igniter.user::mail.registration', 'customer', $vars)->once();
     $customer->shouldReceive('mailSend')->with('igniter.user::mail.registration_alert', 'admin', $vars)->once();
     $customer->shouldReceive('fresh')->andReturnSelf();
@@ -530,6 +533,63 @@ it('sends registration email to customer and admin if settings allow', function(
     setting()->set(['registration_email' => ['customer', 'admin']]);
 
     $customer->mailSendRegistration();
+});
+
+it('holds back the welcome mail but alerts the admin when the customer awaits approval', function(): void {
+    Mail::fake();
+    setting()->set(['registration_email' => ['customer', 'admin'], 'site_email' => 'admin@example.com', 'site_name' => 'Site']);
+    $customer = Customer::factory()->create(['is_activated' => false, 'email_verified_at' => now()]);
+
+    $customer->mailSendRegistration(['account_login_link' => 'http://localhost/login']);
+
+    Mail::assertNotQueued(AnonymousTemplateMailable::class, fn($mailable): bool => $mailable->getTemplateCode() === 'igniter.user::mail.registration');
+    Mail::assertQueued(AnonymousTemplateMailable::class, fn($mailable): bool => $mailable->getTemplateCode() === 'igniter.user::mail.registration_alert');
+});
+
+it('sends the held back welcome mail when an admin approves a verified customer', function(): void {
+    Mail::fake();
+    setting()->set(['registration_email' => ['customer', 'admin']]);
+    $customer = Customer::factory()->create(['is_activated' => false, 'email_verified_at' => now()]);
+
+    $customer->approveByAdmin();
+
+    Mail::assertQueued(AnonymousTemplateMailable::class, fn($mailable): bool => $mailable->getTemplateCode() === 'igniter.user::mail.registration'
+        && $mailable->hasTo($customer->email)
+        && array_key_exists('account_login_link', $mailable->viewData));
+    Mail::assertNotQueued(AnonymousTemplateMailable::class, fn($mailable): bool => $mailable->getTemplateCode() === 'igniter.user::mail.registration_alert');
+});
+
+it('sends no welcome mail when an admin approves a customer yet to verify the email address', function(): void {
+    Mail::fake();
+    setting()->set(['registration_email' => ['customer', 'admin']]);
+    $customer = Customer::factory()->create(['is_activated' => false, 'email_verified_at' => null]);
+
+    $customer->approveByAdmin();
+
+    Mail::assertNothingQueued();
+    Mail::assertNothingSent();
+});
+
+it('sends no welcome mail when an admin approves an account already approved', function(): void {
+    Mail::fake();
+    setting()->set(['registration_email' => ['customer', 'admin']]);
+    $customer = Customer::factory()->create(['is_activated' => true, 'email_verified_at' => now()]);
+
+    $customer->approveByAdmin();
+
+    Mail::assertNothingQueued();
+    Mail::assertNothingSent();
+});
+
+it('does not send the welcome mail on approval when the setting leaves the customer out', function(): void {
+    Mail::fake();
+    setting()->set(['registration_email' => ['admin']]);
+    $customer = Customer::factory()->create(['is_activated' => false, 'email_verified_at' => now()]);
+
+    $customer->approveByAdmin();
+
+    Mail::assertNothingQueued();
+    Mail::assertNothingSent();
 });
 
 it('does not send registration email when disabled', function(): void {

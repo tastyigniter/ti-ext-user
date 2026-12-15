@@ -41,6 +41,7 @@ it('creates user role', function(): void {
         ->post(route('igniter.user.user_roles', ['slug' => 'create']), [
             'UserRole' => [
                 'name' => 'Created User Role',
+                'description' => 'Runs the kitchen',
                 'permissions' => [
                     'Admin.Dashboard' => 1,
                     'Admin.Staffs' => 1,
@@ -51,7 +52,7 @@ it('creates user role', function(): void {
             'X-IGNITER-REQUEST-HANDLER' => 'onSave',
         ]);
 
-    expect(UserRole::where('name', 'Created User Role')->exists())->toBeTrue();
+    expect(UserRole::firstWhere('name', 'Created User Role')->description)->toBe('Runs the kitchen');
 });
 
 it('updates user role', function(): void {

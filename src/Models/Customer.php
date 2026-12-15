@@ -408,10 +408,20 @@ class Customer extends AuthUserModel
     /**
      * Approves the account. An admin approval is not proof that the registrant owns
      * the email address, so it neither verifies the address nor claims guest data.
+     * A verified customer who was awaiting approval gets the welcome mail held back
+     * at verification, now that they can log in.
      */
     public function approveByAdmin(): void
     {
+        $wasAwaitingApproval = !$this->is_activated;
+
         $this->approve();
+
+        if ($wasAwaitingApproval && $this->hasVerifiedEmail()) {
+            $this->mailSendRegistrationWelcome([
+                'account_login_link' => rescue(fn(): string => page_url('account.login'), '', false),
+            ]);
+        }
     }
 
     #[Override]
@@ -510,22 +520,36 @@ class Customer extends AuthUserModel
         $this->mailSend('igniter.user::mail.password_reset', 'customer', $vars);
     }
 
+    /**
+     * Sends the registration mails once the email address is verified. The welcome
+     * mail tells the customer they can log in, so a customer awaiting approval gets
+     * it when an admin approves the account instead (see approveByAdmin()).
+     */
     public function mailSendRegistration(array $vars = []): void
     {
         $vars = array_merge(['account_login_link' => null], $vars);
 
-        $settingRegistrationEmail = setting('registration_email');
-        if (!is_array($settingRegistrationEmail)) {
-            $settingRegistrationEmail = [];
+        if ($this->is_activated) {
+            $this->mailSendRegistrationWelcome($vars);
         }
 
-        if (in_array('customer', $settingRegistrationEmail)) {
-            $this->mailSend('igniter.user::mail.registration', 'customer', $vars);
-        }
-
-        if (in_array('admin', $settingRegistrationEmail)) {
+        if (in_array('admin', $this->registrationEmailRecipients())) {
             $this->mailSend('igniter.user::mail.registration_alert', 'admin', $vars);
         }
+    }
+
+    protected function mailSendRegistrationWelcome(array $vars): void
+    {
+        if (in_array('customer', $this->registrationEmailRecipients())) {
+            $this->mailSend('igniter.user::mail.registration', 'customer', $vars);
+        }
+    }
+
+    protected function registrationEmailRecipients(): array
+    {
+        $settingRegistrationEmail = setting('registration_email');
+
+        return is_array($settingRegistrationEmail) ? $settingRegistrationEmail : [];
     }
 
     /**

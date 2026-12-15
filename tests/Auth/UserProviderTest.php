@@ -111,6 +111,31 @@ it('does not validate user credentials when password is not a non-empty string',
     'true' => [true],
     'zero' => [0],
     'array' => [['password']],
+    'NUL then text' => ["\0abcdef"],
+    'NUL then longer text' => ["\0abcdefgh"],
+    'NUL only' => ["\0"],
+]);
+
+it('does not validate a password containing a NUL byte', function(): void {
+    // Bcrypt stops reading at a NUL byte, so this hash also matches "secret\0anything"
+    $user = User::factory()->create(['status' => 1]);
+    $user->forceFill(['password' => Hash::make('secret')])->save();
+    $provider = new UserProvider(['model' => User::class]);
+
+    expect($provider->validateCredentials($user, ['password' => 'secret']))->toBeTrue()
+        ->and($provider->validateCredentials($user, ['password' => "secret\0anything"]))->toBeFalse();
+});
+
+it('checks passwords against a hash', function(mixed $plain, mixed $hash, bool $expected): void {
+    expect(UserProvider::checkPassword($plain, $hash))->toBe($expected);
+})->with([
+    'match' => fn(): array => ['secret-password', Hash::make('secret-password'), true],
+    'mismatch' => fn(): array => ['wrong-password', Hash::make('secret-password'), false],
+    'NUL against empty hash' => fn(): array => ["\0abcdef", Hash::make(''), false],
+    'empty against empty hash' => fn(): array => ['', Hash::make(''), false],
+    'false against empty hash' => fn(): array => [false, Hash::make(''), false],
+    'null hash' => fn(): array => ['secret-password', null, false],
+    'empty hash' => fn(): array => ['secret-password', '', false],
 ]);
 
 it('does not validate user credentials when password key is absent', function(): void {

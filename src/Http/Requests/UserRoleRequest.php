@@ -21,6 +21,7 @@ class UserRoleRequest extends FormRequest
         return [
             'code' => lang('igniter::admin.label_code'),
             'name' => lang('igniter::admin.label_name'),
+            'description' => lang('igniter::admin.label_description'),
             'permissions' => lang('igniter.user::default.user_roles.label_permissions'),
             'permissions.*' => lang('igniter.user::default.user_roles.label_permissions'),
         ];
@@ -33,6 +34,7 @@ class UserRoleRequest extends FormRequest
             'name' => ['required', 'string', 'between:2,255',
                 Rule::unique('admin_user_roles')->ignore($this->getRecordId(), 'user_role_id'),
             ],
+            'description' => ['nullable', 'string'],
             'permissions' => ['required', 'array', $this->registeredPermissionsRule(...), $this->grantablePermissionsRule(...)],
             'permissions.*' => ['required', 'integer', 'in:-1,0,1'],
         ];

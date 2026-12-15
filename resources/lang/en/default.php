@@ -112,9 +112,13 @@ return [
         'alert_verification_throttled' => 'Too many verification requests. Please try again later.',
         'button_resend_verification' => 'Resend verification email',
         'alert_registration_disabled' => 'Registration is currently disabled by the site administrator.',
+        'alert_setup_database_password_invalid' => 'The database password does not match the one this site was installed with.',
+        'alert_setup_database_password_unset' => 'The initial setup requires a database password. Set a password for the database user in your .env file, then reload this page.',
         'alert_super_admin_already_exists' => 'Super admin account already exists, please login with your existing account.',
         'alert_super_admin_created' => 'Super admin account created successfully. You can now login with your new account.',
 
+        'label_database_password' => 'Database Password',
+        'help_database_password' => 'Enter the database password from your .env file (DB_PASSWORD) to confirm you installed this site.',
         'help_create_super_admin' => 'The installation is complete! Now, create your initial super admin account and provide your restaurant’s default name and location details. This ensures you have full access to manage the system and that your site starts off with the correct business information.',
 
         'notify_registered_account_title' => 'Customer registered',

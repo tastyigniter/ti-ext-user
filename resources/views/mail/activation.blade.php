@@ -1,6 +1,6 @@
 subject = "Please verify your email address"
 ==
-Hi {first_name},
+Hi {first_name} {last_name},
 
 Complete your registration with {site_name}.
 

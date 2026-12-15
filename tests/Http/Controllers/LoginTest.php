@@ -14,6 +14,7 @@ use Igniter\User\Http\Controllers\Login;
 use Igniter\User\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Sleep;
@@ -40,8 +41,10 @@ it('loads initial setup page if no user exists', function(): void {
 
 it('creates super admin account and updates default location details successfully', function(): void {
     withoutAdminUsers();
+    setInstallDatabasePassword('db-secret');
 
     request()->request->add([
+        'database_password' => 'db-secret',
         'name' => 'Test Admin',
         'email' => 'test@example.com',
         'password' => 'Pa$$w0rd!',
@@ -77,8 +80,10 @@ it('creates super admin account and updates default location details successfull
 
 it('throws exception if user exists when completing initial setup', function(): void {
     User::factory()->create();
+    setInstallDatabasePassword('db-secret');
 
     request()->request->add([
+        'database_password' => 'db-secret',
         'name' => 'Test Admin',
         'email' => 'test@example.com',
         'password' => 'Pa$$w0rd!',
@@ -98,7 +103,9 @@ it('throws exception if user exists when completing initial setup', function(): 
 });
 
 it('throws exception if validation fails when completing initial setup', function(): void {
+    setInstallDatabasePassword('db-secret');
     request()->request->add([
+        'database_password' => 'db-secret',
         'name' => 'Test Admin',
     ]);
 
@@ -225,6 +232,21 @@ it('logs in successfully with valid credentials and redirects to custom url', fu
     expect($response->getTargetUrl())->toBe('http://localhost/admin/orders');
 });
 
+it('logs in to the dashboard, not to an intended storefront page', function(string $intended, string $expected): void {
+    $data = ['email' => 'test@example.com', 'password' => 'password'];
+    request()->request->add($data);
+    AdminAuth::shouldReceive('check')->andReturnFalse();
+    AdminAuth::shouldReceive('attempt')->with($data, true)->andReturnTrue();
+    redirect()->setIntendedUrl($intended);
+
+    $response = (new Login)->onLogin();
+
+    expect($response->getTargetUrl())->toBe($expected);
+})->with([
+    'storefront page' => ['http://localhost/register', 'http://localhost/admin/dashboard'],
+    'admin page' => ['http://localhost/admin/orders', 'http://localhost/admin/orders'],
+]);
+
 it('fails to log in with invalid credentials', function(): void {
     $data = ['email' => 'test@example.com', 'password' => 'wrong_password'];
     request()->request->add($data);
@@ -300,4 +322,101 @@ it('resets password fails if code does not match', function(): void {
     $this->expectException(ValidationException::class);
 
     (new Login)->onResetPassword();
+});
+
+it('does not count page loads towards the login rate limit', function(): void {
+    Cache::flush();
+    config(['igniter-auth.rateLimiter' => '2,1']);
+
+    foreach (range(1, 4) as $attempt) {
+        $this->get(route('igniter.admin.login'))->assertOk();
+    }
+});
+
+it('limits login submissions', function(): void {
+    Cache::flush();
+    config(['igniter-auth.rateLimiter' => '2,1']);
+    $submit = fn() => $this->post(route('igniter.admin.login'), [
+        'email' => 'nobody@example.com',
+        'password' => 'wrong_password',
+    ], [
+        'X-Requested-With' => 'XMLHttpRequest',
+        'X-IGNITER-REQUEST-HANDLER' => 'onLogin',
+    ]);
+
+    $statuses = collect(range(1, 4))->map(fn() => $submit()->status());
+
+    expect($statuses->first())->toBe(406)
+        ->and($statuses->last())->toBe(429);
+});
+
+function setInstallDatabasePassword(string $password): void
+{
+    config(['database.connections.'.config('database.default').'.password' => $password]);
+}
+
+function validSetupInput(array $overrides = []): array
+{
+    return array_merge([
+        'database_password' => 'db-secret',
+        'name' => 'Test Admin',
+        'email' => 'attacker@example.com',
+        'password' => 'Pa$$w0rd!',
+        'password_confirm' => 'Pa$$w0rd!',
+        'restaurant_name' => 'Test Restaurant',
+        'restaurant_email' => 'test@restaurant.com',
+        'telephone' => '',
+        'address_1' => '123 Test St',
+        'city' => '',
+        'state' => '',
+        'postcode' => '12345',
+        'country_id' => '111',
+    ], $overrides);
+}
+
+it('refuses the initial setup without the database password', function(mixed $databasePassword): void {
+    withoutAdminUsers();
+    setInstallDatabasePassword('db-secret');
+    request()->request->add(validSetupInput(['database_password' => $databasePassword]));
+    AdminAuth::shouldReceive('getProvider')->never();
+
+    expect(fn(): RedirectResponse => (new Login)->onCompleteSetup())
+        ->toThrow(ValidationException::class, lang('igniter.user::default.login.alert_setup_database_password_invalid'));
+
+    expect(User::query()->exists())->toBeFalse();
+})->with([
+    'missing' => [null],
+    'empty' => [''],
+    'wrong' => ['wrong-secret'],
+    'array' => [['db-secret']],
+]);
+
+it('refuses the initial setup when the database has no password', function(): void {
+    withoutAdminUsers();
+    setInstallDatabasePassword('');
+    request()->request->add(validSetupInput(['database_password' => '']));
+    AdminAuth::shouldReceive('getProvider')->never();
+
+    expect(fn(): RedirectResponse => (new Login)->onCompleteSetup())
+        ->toThrow(FlashException::class, lang('igniter.user::default.login.alert_setup_database_password_unset'));
+});
+
+it('creates a super admin through the setup form with the database password', function(): void {
+    withoutAdminUsers();
+    setInstallDatabasePassword('db-secret');
+
+    $this->post(admin_url('login'), validSetupInput(), [
+        'X-Requested-With' => 'XMLHttpRequest',
+        'X-IGNITER-REQUEST-HANDLER' => 'onCompleteSetup',
+    ]);
+
+    expect(User::query()->where('email', 'attacker@example.com')->where('super_user', true)->exists())->toBeTrue();
+});
+
+it('shows the database password field on the initial setup page', function(): void {
+    withoutAdminUsers();
+
+    $this->get(admin_url('login'))
+        ->assertOk()
+        ->assertSee('name="database_password"', false);
 });
