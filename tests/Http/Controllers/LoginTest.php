@@ -41,8 +41,10 @@ it('loads initial setup page if no user exists', function(): void {
 
 it('creates super admin account and updates default location details successfully', function(): void {
     withoutAdminUsers();
+    setInstallDatabasePassword('db-secret');
 
     request()->request->add([
+        'database_password' => 'db-secret',
         'name' => 'Test Admin',
         'email' => 'test@example.com',
         'password' => 'Pa$$w0rd!',
@@ -78,8 +80,10 @@ it('creates super admin account and updates default location details successfull
 
 it('throws exception if user exists when completing initial setup', function(): void {
     User::factory()->create();
+    setInstallDatabasePassword('db-secret');
 
     request()->request->add([
+        'database_password' => 'db-secret',
         'name' => 'Test Admin',
         'email' => 'test@example.com',
         'password' => 'Pa$$w0rd!',
@@ -99,7 +103,9 @@ it('throws exception if user exists when completing initial setup', function(): 
 });
 
 it('throws exception if validation fails when completing initial setup', function(): void {
+    setInstallDatabasePassword('db-secret');
     request()->request->add([
+        'database_password' => 'db-secret',
         'name' => 'Test Admin',
     ]);
 
@@ -342,4 +348,75 @@ it('limits login submissions', function(): void {
 
     expect($statuses->first())->toBe(406)
         ->and($statuses->last())->toBe(429);
+});
+
+function setInstallDatabasePassword(string $password): void
+{
+    config(['database.connections.'.config('database.default').'.password' => $password]);
+}
+
+function validSetupInput(array $overrides = []): array
+{
+    return array_merge([
+        'database_password' => 'db-secret',
+        'name' => 'Test Admin',
+        'email' => 'attacker@example.com',
+        'password' => 'Pa$$w0rd!',
+        'password_confirm' => 'Pa$$w0rd!',
+        'restaurant_name' => 'Test Restaurant',
+        'restaurant_email' => 'test@restaurant.com',
+        'telephone' => '',
+        'address_1' => '123 Test St',
+        'city' => '',
+        'state' => '',
+        'postcode' => '12345',
+        'country_id' => '111',
+    ], $overrides);
+}
+
+it('refuses the initial setup without the database password', function(mixed $databasePassword): void {
+    withoutAdminUsers();
+    setInstallDatabasePassword('db-secret');
+    request()->request->add(validSetupInput(['database_password' => $databasePassword]));
+    AdminAuth::shouldReceive('getProvider')->never();
+
+    expect(fn(): RedirectResponse => (new Login)->onCompleteSetup())
+        ->toThrow(ValidationException::class, lang('igniter.user::default.login.alert_setup_database_password_invalid'));
+
+    expect(User::query()->exists())->toBeFalse();
+})->with([
+    'missing' => [null],
+    'empty' => [''],
+    'wrong' => ['wrong-secret'],
+    'array' => [['db-secret']],
+]);
+
+it('refuses the initial setup when the database has no password', function(): void {
+    withoutAdminUsers();
+    setInstallDatabasePassword('');
+    request()->request->add(validSetupInput(['database_password' => '']));
+    AdminAuth::shouldReceive('getProvider')->never();
+
+    expect(fn(): RedirectResponse => (new Login)->onCompleteSetup())
+        ->toThrow(FlashException::class, lang('igniter.user::default.login.alert_setup_database_password_unset'));
+});
+
+it('creates a super admin through the setup form with the database password', function(): void {
+    withoutAdminUsers();
+    setInstallDatabasePassword('db-secret');
+
+    $this->post(admin_url('login'), validSetupInput(), [
+        'X-Requested-With' => 'XMLHttpRequest',
+        'X-IGNITER-REQUEST-HANDLER' => 'onCompleteSetup',
+    ]);
+
+    expect(User::query()->where('email', 'attacker@example.com')->where('super_user', true)->exists())->toBeTrue();
+});
+
+it('shows the database password field on the initial setup page', function(): void {
+    withoutAdminUsers();
+
+    $this->get(admin_url('login'))
+        ->assertOk()
+        ->assertSee('name="database_password"', false);
 });

@@ -11,6 +11,16 @@
                 <h3>@lang('igniter.user::default.login.text_initial_setup_title')</h3>
                 <p>@lang('igniter.user::default.login.help_create_super_admin')</p>
 
+                <div class="form-group">
+                    <label
+                        for="input-database-password"
+                        class="form-label"
+                    >@lang('igniter.user::default.login.label_database_password')</label>
+                    <input name="database_password" type="password" id="input-database-password" class="form-control" autocomplete="off"/>
+                    <small class="form-text text-muted">@lang('igniter.user::default.login.help_database_password')</small>
+                    {!! form_error('database_password', '<span class="text-danger">', '</span>') !!}
+                </div>
+
                 <h5 class="mt-4 mb-3">
                     <i class="fas fa-user-tie"></i>&nbsp;&nbsp;@lang('igniter.user::default.text_super_admin')
                 </h5>

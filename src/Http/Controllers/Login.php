@@ -17,6 +17,7 @@ use Igniter\User\Models\User;
 use Igniter\User\Models\UserGroup;
 use Igniter\User\Models\UserRole;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Timebox;
 use Illuminate\Validation\Rules\Password;
@@ -80,6 +81,18 @@ class Login extends AdminController
 
     public function onCompleteSetup(): RedirectResponse
     {
+        // Prove the request comes from whoever installed the site: only they know the database password.
+        // Without it anyone reaching a fresh install could create the super admin.
+        $databasePassword = (string)config('database.connections.'.config('database.default').'.password', '');
+        throw_if($databasePassword === '', FlashException::error(lang('igniter.user::default.login.alert_setup_database_password_unset')));
+
+        $submittedPassword = post('database_password');
+        if (!is_string($submittedPassword) || !hash_equals($databasePassword, $submittedPassword)) {
+            throw ValidationException::withMessages([
+                'database_password' => lang('igniter.user::default.login.alert_setup_database_password_invalid'),
+            ]);
+        }
+
         $data = $this->validatePasses(post(), [
             'name' => ['required', 'string', 'between:2,255'],
             'email' => ['required', 'email'],
@@ -102,6 +115,23 @@ class Login extends AdminController
             return redirect()->back()->withInput(post());
         }
 
+        // Two submissions at once must not both create a super admin
+        $lock = Cache::lock('igniter.user.initial-setup', 30);
+        throw_unless($lock->block(10), FlashException::error(lang('igniter.user::default.login.alert_super_admin_already_exists')));
+
+        try {
+            $this->completeSetup($data);
+        } finally {
+            $lock->release();
+        }
+
+        flash()->overlay(lang('igniter.user::default.login.alert_super_admin_created'));
+
+        return AdminHelper::redirect('login');
+    }
+
+    protected function completeSetup(array $data): void
+    {
         User::query()->doesntExistOr(function(): void {
             throw FlashException::error(lang('igniter.user::default.login.alert_super_admin_already_exists'));
         });
@@ -137,10 +167,6 @@ class Login extends AdminController
             'sender_name' => $data['restaurant_name'],
             'sender_email' => $data['restaurant_email'],
         ]);
-
-        flash()->overlay(lang('igniter.user::default.login.alert_super_admin_created'));
-
-        return AdminHelper::redirect('login');
     }
 
     public function onLogin(): RedirectResponse
