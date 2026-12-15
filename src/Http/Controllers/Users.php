@@ -147,7 +147,7 @@ class Users extends AdminController
         $user = $this->formFindModelObject($id);
         AdminAuth::stopImpersonate();
         AdminAuth::impersonate($user);
-        flash()->success(sprintf(lang('igniter.user::default.staff.alert_impersonate_success'), $user->name));
+        flash()->success(sprintf(lang('igniter.user::default.staff.alert_impersonate_success'), e($user->name)));
 
         return $this->redirect('dashboard');
     }

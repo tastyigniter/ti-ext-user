@@ -266,6 +266,23 @@ it('does not allow a customer impersonation grant to authorize staff impersonati
         ->and(GateFacade::forUser($attacker)->allows('Admin.ImpersonateCustomers'))->toBeTrue();
 });
 
+it('escapes the staff name in the impersonation message', function(): void {
+    $authGate = Mockery::mock(Gate::class);
+    $authGate->shouldReceive('inspect')->with('Admin.Impersonate')->andReturnSelf();
+    $authGate->shouldReceive('allowed')->andReturnTrue();
+    app()->instance(Gate::class, $authGate);
+    $user = User::factory()->create(['name' => '<img src=x onerror=alert(1)>']);
+    request()->request->set('recordId', $user->getKey());
+
+    $controller = new Users;
+    $controller->setUser(User::factory()->superUser()->create());
+    $controller->onImpersonate('edit');
+
+    expect(flash()->messages()->first()->message)
+        ->not->toContain('<img')
+        ->toContain('&lt;img src=x onerror=alert(1)&gt;');
+});
+
 it('throws exception when unauthorized to impersonate user', function(): void {
     $user = User::factory()->create(['name' => 'John Doe']);
     $authGate = Mockery::mock(Gate::class);

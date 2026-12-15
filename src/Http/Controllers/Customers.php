@@ -110,7 +110,7 @@ class Customers extends AdminController
         $customer = $this->formFindModelObject($id);
         Auth::stopImpersonate();
         Auth::impersonate($customer);
-        flash()->success(sprintf(lang('igniter.user::default.customers.alert_impersonate_success'), $customer->full_name));
+        flash()->success(sprintf(lang('igniter.user::default.customers.alert_impersonate_success'), e($customer->full_name)));
     }
 
     public function edit_onActivate(string $context, int|string|null $recordId = null): RedirectResponse
