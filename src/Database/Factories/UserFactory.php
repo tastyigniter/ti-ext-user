@@ -17,14 +17,14 @@ class UserFactory extends Factory
     public function definition(): array
     {
         return [
-            'name' => $this->faker->name,
-            'email' => $this->faker->email,
-            'username' => str_slug($this->faker->userName()),
+            'name' => fake()->name,
+            'email' => fake()->email,
+            'username' => str_slug(fake()->userName()),
             'password' => '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', // password
-            'activated_at' => $this->faker->dateTime()->format(DateTimeInterface::ATOM),
-            'is_activated' => $this->faker->boolean(),
+            'activated_at' => fake()->dateTime()->format(DateTimeInterface::ATOM),
+            'is_activated' => fake()->boolean(),
             'super_user' => false,
-            'status' => $this->faker->boolean(),
+            'status' => fake()->boolean(),
         ];
     }
 

@@ -6,14 +6,14 @@ namespace Igniter\User\Console\Commands;
 
 use Igniter\User\Classes\UserState;
 use Igniter\User\Models\UserPreference;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
+#[Description('Clear expired user custom away status')]
+#[Signature('igniter:user-state-clear')]
 class ClearUserStateCommand extends Command
 {
-    protected $signature = 'igniter:user-state-clear';
-
-    protected $description = 'Clear expired user custom away status';
-
     /**
      * Execute the console command.
      */

@@ -10,6 +10,8 @@ use Igniter\Cart\Models\Order;
 use Igniter\Flame\Database\Builder;
 use Igniter\Flame\Database\Model;
 use Igniter\Reservation\Models\Reservation;
+use Illuminate\Database\Eloquent\Attributes\Table;
+use Illuminate\Database\Eloquent\Attributes\Unguarded;
 use Illuminate\Database\Eloquent\Prunable;
 use Illuminate\Support\Facades\DB;
 
@@ -38,21 +40,11 @@ use Illuminate\Support\Facades\DB;
  * @method static Builder<static>|AssignableLog applyRoundRobinScope()
  * @mixin Model
  */
+#[Unguarded]
+#[Table(name: 'assignable_logs', key: 'id')]
 class AssignableLog extends Model
 {
     use Prunable;
-
-    /**
-     * @var string The database table name
-     */
-    protected $table = 'assignable_logs';
-
-    /**
-     * @var string The database table primary key
-     */
-    protected $primaryKey = 'id';
-
-    protected $guarded = [];
 
     public $timestamps = true;
 
@@ -66,14 +58,6 @@ class AssignableLog extends Model
         'morphTo' => [
             'assignable' => [],
         ],
-    ];
-
-    protected $casts = [
-        'assignable_id' => 'integer',
-        'assignee_group_id' => 'integer',
-        'assignee_id' => 'integer',
-        'user_id' => 'integer',
-        'status_id' => 'integer',
     ];
 
     public static function createLog(Order|Reservation $assignable, ?Model $user = null): self
@@ -186,5 +170,16 @@ class AssignableLog extends Model
     public function prunable(): Builder
     {
         return static::query()->where('created_at', '<=', now()->subDays(setting('activity_log_timeout', 60)));
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'assignable_id' => 'integer',
+            'assignee_group_id' => 'integer',
+            'assignee_id' => 'integer',
+            'user_id' => 'integer',
+            'status_id' => 'integer',
+        ];
     }
 }

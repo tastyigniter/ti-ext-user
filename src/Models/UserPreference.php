@@ -8,6 +8,7 @@ use Igniter\Flame\Database\Builder;
 use Igniter\Flame\Database\Model;
 use Igniter\Flame\Exception\SystemException;
 use Igniter\User\Facades\AdminAuth;
+use Illuminate\Database\Eloquent\Attributes\Table;
 
 /**
  * UserPreference Model
@@ -20,18 +21,9 @@ use Igniter\User\Facades\AdminAuth;
  * @method static Builder<static>|UserPreference applyItemAndUser(string $item, \Igniter\User\Auth\Models\User $user = null)
  * @mixin Model
  */
+#[Table(name: 'admin_user_preferences')]
 class UserPreference extends Model
 {
-    /**
-     * @var string The database table used by the model.
-     */
-    protected $table = 'admin_user_preferences';
-
-    protected $casts = [
-        'user_id' => 'integer',
-        'value' => 'json',
-    ];
-
     /** A user who owns the preferences */
     public ?User $userContext = null;
 
@@ -133,5 +125,13 @@ class UserPreference extends Model
     protected function getCacheKey(string $item, $user): string
     {
         return $user->user_id.'-'.$item;
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'user_id' => 'integer',
+            'value' => 'json',
+        ];
     }
 }

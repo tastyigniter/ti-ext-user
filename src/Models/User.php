@@ -19,6 +19,10 @@ use Igniter\User\Auth\Models\User as AuthUserModel;
 use Igniter\User\Classes\PermissionManager;
 use Igniter\User\Classes\UserState;
 use Igniter\User\Models\Concerns\SendsInvite;
+use Illuminate\Database\Eloquent\Attributes\Appends;
+use Illuminate\Database\Eloquent\Attributes\Guarded;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Notifications\DatabaseNotificationCollection;
@@ -72,6 +76,10 @@ use Override;
  * @method static MorphToMany<static>|User locations()
  * @mixin Model
  */
+#[Appends(['full_name'])]
+#[Guarded(['reset_code', 'activation_code', 'remember_token', 'super_user'])]
+#[Hidden(['password', 'remember_token', 'reset_code', 'reset_time', 'activation_code'])]
+#[Table(name: 'admin_users', key: 'user_id')]
 class User extends AuthUserModel
 {
     use HasFactory;
@@ -83,34 +91,7 @@ class User extends AuthUserModel
 
     public const string LOCATIONABLE_RELATION = 'locations';
 
-    /**
-     * @var string The database table name
-     */
-    protected $table = 'admin_users';
-
-    protected $primaryKey = 'user_id';
-
     public $timestamps = true;
-
-    protected $guarded = ['reset_code', 'activation_code', 'remember_token', 'super_user'];
-
-    protected $appends = ['full_name'];
-
-    protected $hidden = ['password', 'remember_token', 'reset_code', 'reset_time', 'activation_code'];
-
-    protected $casts = [
-        'password' => 'hashed',
-        'user_role_id' => 'integer',
-        'sale_permission' => 'integer',
-        'language_id' => 'integer',
-        'super_user' => 'boolean',
-        'status' => 'boolean',
-        'is_activated' => 'boolean',
-        'reset_time' => 'datetime',
-        'invited_at' => 'datetime',
-        'activated_at' => 'datetime',
-        'last_login' => 'datetime',
-    ];
 
     public $relation = [
         'hasMany' => [
@@ -397,5 +378,22 @@ class User extends AuthUserModel
     public function receivesBroadcastNotificationsOn(): string
     {
         return 'admin.users.'.$this->getKey();
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'password' => 'hashed',
+            'user_role_id' => 'integer',
+            'sale_permission' => 'integer',
+            'language_id' => 'integer',
+            'super_user' => 'boolean',
+            'status' => 'boolean',
+            'is_activated' => 'boolean',
+            'reset_time' => 'datetime',
+            'invited_at' => 'datetime',
+            'activated_at' => 'datetime',
+            'last_login' => 'datetime',
+        ];
     }
 }

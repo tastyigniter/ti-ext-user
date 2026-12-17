@@ -16,12 +16,12 @@ class UserGroupFactory extends Factory
     public function definition(): array
     {
         return [
-            'user_group_name' => $this->faker->text(32),
-            'description' => $this->faker->paragraph(),
+            'user_group_name' => fake()->text(32),
+            'description' => fake()->paragraph(),
             'auto_assign' => true,
-            'auto_assign_mode' => $this->faker->randomElement([1, 2]),
-            'auto_assign_limit' => $this->faker->numberBetween(2, 50),
-            'auto_assign_availability' => $this->faker->boolean(),
+            'auto_assign_mode' => fake()->randomElement([1, 2]),
+            'auto_assign_limit' => fake()->numberBetween(2, 50),
+            'auto_assign_availability' => fake()->boolean(),
         ];
     }
 }

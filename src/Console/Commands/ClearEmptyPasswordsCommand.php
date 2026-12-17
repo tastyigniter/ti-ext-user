@@ -7,6 +7,8 @@ namespace Igniter\User\Console\Commands;
 use Igniter\User\Auth\Models\User as AuthUser;
 use Igniter\User\Models\Customer;
 use Igniter\User\Models\User;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
 /**
@@ -18,13 +20,11 @@ use Illuminate\Console\Command;
  * API tokens issued from them before the fix stay valid until revoked. Owners
  * of the affected accounts set a new password with the password reset.
  */
+#[Description('Clear passwords set to an empty string and revoke the sessions of those accounts')]
+#[Signature('igniter:user-clear-empty-passwords
+        {--dry-run : Only report the affected accounts}')]
 class ClearEmptyPasswordsCommand extends Command
 {
-    protected $signature = 'igniter:user-clear-empty-passwords
-        {--dry-run : Only report the affected accounts}';
-
-    protected $description = 'Clear passwords set to an empty string and revoke the sessions of those accounts';
-
     public function handle(): int
     {
         $dryRun = (bool)$this->option('dry-run');

@@ -10,6 +10,8 @@ use Igniter\Flame\Database\Model;
 use Igniter\System\Models\Concerns\HasCountry;
 use Igniter\System\Models\Country;
 use Igniter\User\Models\Concerns\HasCustomer;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 /**
@@ -30,34 +32,19 @@ use Illuminate\Pagination\LengthAwarePaginator;
  * @method static Builder<static>|LengthAwarePaginator listFrontEnd(array $options = [])
  * @mixin Model
  */
+#[Fillable(['customer_id', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country_id'])]
+#[Table(name: 'addresses', key: 'address_id')]
 class Address extends Model
 {
     use HasCountry;
     use HasCustomer;
     use HasFactory;
 
-    /**
-     * @var string The database table name
-     */
-    protected $table = 'addresses';
-
-    /**
-     * @var string The database table primary key
-     */
-    protected $primaryKey = 'address_id';
-
-    protected $fillable = ['customer_id', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country_id'];
-
     public $relation = [
         'belongsTo' => [
             'customer' => Customer::class,
             'country' => Country::class,
         ],
-    ];
-
-    protected $casts = [
-        'customer_id' => 'integer',
-        'country_id' => 'integer',
     ];
 
     protected array $queryModifierFilters = [
@@ -92,5 +79,13 @@ class Address extends Model
     public function getFormattedAddressAttribute($value)
     {
         return format_address($this->toArray(), false);
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'customer_id' => 'integer',
+            'country_id' => 'integer',
+        ];
     }
 }

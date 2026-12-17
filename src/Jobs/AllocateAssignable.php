@@ -12,18 +12,11 @@ use Igniter\User\Console\Commands\AllocatorCommand;
 use Igniter\User\Models\AssignableLog;
 use Igniter\User\Models\Concerns\Assignable;
 use Igniter\User\Models\UserGroup;
-use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Foundation\Bus\Dispatchable;
-use Illuminate\Queue\InteractsWithQueue;
-use Illuminate\Queue\SerializesModels;
 
 class AllocateAssignable implements ShouldQueue
 {
-    use Dispatchable;
-    use InteractsWithQueue;
-    use Queueable;
-    use SerializesModels;
+    use \Illuminate\Foundation\Queue\Queueable;
 
     /**
      * @var AssignableLog
