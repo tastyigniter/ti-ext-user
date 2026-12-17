@@ -13,10 +13,11 @@ use Igniter\User\Models\AssignableLog;
 use Igniter\User\Models\Concerns\Assignable;
 use Igniter\User\Models\UserGroup;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
 
 class AllocateAssignable implements ShouldQueue
 {
-    use \Illuminate\Foundation\Queue\Queueable;
+    use Queueable;
 
     /**
      * @var AssignableLog
