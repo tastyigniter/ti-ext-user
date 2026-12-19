@@ -10,11 +10,13 @@ use Igniter\Admin\Facades\AdminMenu;
 use Igniter\Admin\Facades\Template;
 use Igniter\Automation\Classes\EventManager;
 use Igniter\Cart\Http\Controllers\Menus;
+use Igniter\Flame\Support\Facades\Igniter;
 use Igniter\Local\Models\Location;
 use Igniter\System\Contracts\StickyNotification;
 use Igniter\System\Models\Settings;
 use Igniter\User\Extension;
 use Igniter\User\Facades\Auth;
+use Igniter\User\Http\Middleware\ThrottleRequests;
 use Igniter\User\Http\Requests\UserSettingsRequest;
 use Igniter\User\Models\Customer;
 use Igniter\User\Models\Notification;
@@ -22,6 +24,7 @@ use Igniter\User\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Support\Facades\Event;
@@ -158,11 +161,12 @@ it('registers user panel and notifications admin menus when running in admin', f
         ->and($menuItems['user'])->not->toBeNull();
 });
 
-it('does not register user panel and notifications admin menus when not running in admin', function(): void {
+it('registers user panel and notifications admin menus when booted outside admin', function(): void {
     $this->extension->boot();
     $menuItems = AdminMenu::getMainItems();
 
-    expect($menuItems)->not->toHaveKeys(['notifications', 'user']);
+    expect($menuItems['notifications'])->not->toBeNull()
+        ->and($menuItems['user'])->not->toBeNull();
 });
 
 it('does not define routes when routes are cached', function(): void {
@@ -189,6 +193,22 @@ it('configures rate limiter', function(): void {
     $reflection = new ReflectionClass(Extension::class);
     $method = $reflection->getMethod('configureRateLimiting');
     $method->invoke($this->extension);
+});
+
+it('adds the throttle middleware to the web group when booted in admin', function(): void {
+    Igniter::partialMock()->shouldReceive('runningInAdmin')->andReturnTrue();
+    $app = Mockery::mock(Application::class);
+    $app->shouldReceive('afterResolving')->with(Kernel::class, Mockery::on(function($callback): true {
+        $kernel = Mockery::mock(Kernel::class);
+        $kernel->shouldReceive('appendMiddlewareToGroup')->with('web', ThrottleRequests::class)->once();
+        $callback($kernel);
+
+        return true;
+    }))->once();
+
+    $reflection = new ReflectionClass(Extension::class);
+    $method = $reflection->getMethod('configureRateLimiting');
+    $method->invoke(new Extension($app));
 });
 
 it('extends dashboard charts datasets', function(): void {

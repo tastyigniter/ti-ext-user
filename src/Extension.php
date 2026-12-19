@@ -324,10 +324,8 @@ class Extension extends BaseExtension
     {
         RateLimiter::for('web', fn(Request $request) => Limit::perMinute(60)->by($request->user()?->getKey() ?: $request->ip()));
 
-        if (Igniter::runningInAdmin()) {
-            return;
-        }
-
+        // Always added; the middleware skips admin requests itself, as long-running
+        // workers boot once, without knowing whether later requests are for the admin area.
         $this->app->afterResolving(Kernel::class, function(Kernel $kernel): void {
             $kernel->appendMiddlewareToGroup('web', ThrottleRequests::class);
         });
@@ -358,10 +356,8 @@ class Extension extends BaseExtension
 
     protected function registerUserPanelAndNotificationsAdminMenus()
     {
-        if (!Igniter::runningInAdmin()) {
-            return;
-        }
-
+        // Registered for every request: long-running workers boot once, without
+        // knowing whether later requests are for the admin area.
         AdminMenu::registerCallback(function(Navigation $manager): void {
             $manager->registerMainItems([
                 MainMenuItem::widget('notifications', NotificationList::class)
