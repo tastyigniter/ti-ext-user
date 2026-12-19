@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Igniter\User\Http\Middleware;
 
 use Closure;
+use Igniter\Flame\Support\Facades\Igniter;
 use Illuminate\Support\Facades\Event;
 use Override;
 use stdClass;
@@ -14,6 +15,10 @@ class ThrottleRequests extends \Illuminate\Routing\Middleware\ThrottleRequests
     #[Override]
     public function handle($request, Closure $next, $maxAttempts = 60, $decayMinutes = 1, $prefix = '')
     {
+        if (Igniter::runningInAdmin()) {
+            return $next($request);
+        }
+
         $params = new stdClass;
         $params->maxAttempts = $maxAttempts;
         $params->decayMinutes = $decayMinutes;
