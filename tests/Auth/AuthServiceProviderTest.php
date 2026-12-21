@@ -8,6 +8,9 @@ use Igniter\User\Auth\AuthServiceProvider;
 use Igniter\User\Models\Customer;
 use Igniter\User\Models\User;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Http\Request;
+use Illuminate\Session\ArraySessionHandler;
+use Illuminate\Session\Store;
 use Illuminate\Support\Facades\Gate;
 use Mockery;
 
@@ -88,3 +91,40 @@ it('configures gate callback correctly', function(): void {
 //
 //    expect($guard)->toBeInstanceOf(UserGuard::class);
 // });
+
+it('resolves the admin and customer guards again for each request', function(): void {
+    $adminGuard = app('admin.auth');
+    $customerGuard = app('main.auth');
+
+    // What a long-running worker such as Octane does between requests.
+    app()->forgetScopedInstances();
+    app('auth')->forgetGuards();
+
+    expect(app('admin.auth'))->not->toBe($adminGuard)
+        ->toBe(app('auth')->guard(config('igniter-auth.guards.admin')))
+        ->and(app('main.auth'))->not->toBe($customerGuard)
+        ->toBe(app('auth')->guard(config('igniter-auth.guards.web')));
+});
+
+it('builds guards with the request of the application the auth manager serves', function(string $guardName): void {
+    // Octane serves each request from a copy of the booted application and hands it to the auth manager.
+    $requestApp = clone app();
+    $request = Request::create('/admin/dashboard');
+    $requestApp->instance('request', $request);
+    $session = new Store('request-session', new ArraySessionHandler(10));
+    $requestApp->instance('session.store', $session);
+
+    $auth = app('auth');
+    $auth->setApplication($requestApp);
+    $auth->forgetGuards();
+
+    try {
+        $guard = $auth->guard($guardName);
+
+        expect($guard->getRequest())->toBe($request)
+            ->and($guard->getSession())->toBe($session);
+    } finally {
+        $auth->setApplication(app());
+        $auth->forgetGuards();
+    }
+})->with(['igniter-admin', 'igniter-customer']);

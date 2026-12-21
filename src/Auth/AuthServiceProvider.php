@@ -59,21 +59,24 @@ class AuthServiceProvider extends ServiceProvider
         });
     }
 
+    /**
+     * Scoped, so long-running workers such as Octane resolve the guard again for each request
+     * instead of keeping the guard, and the user it holds, from an earlier request.
+     */
     protected function registerGuards(): void
     {
-        $this->app->singleton('main.auth', fn() => resolve('auth')->guard(config('igniter-auth.guards.web', 'web')));
+        $this->app->scoped('main.auth', fn($app) => $app['auth']->guard(config('igniter-auth.guards.web', 'web')));
 
-        $this->app->singleton('admin.auth', fn() => resolve('auth')->guard(config('igniter-auth.guards.admin', 'web')));
+        $this->app->scoped('admin.auth', fn($app) => $app['auth']->guard(config('igniter-auth.guards.admin', 'web')));
     }
 
     protected function configureAuthGuards()
     {
-
         $provider = $this;
 
         Auth::resolved(function($auth) use ($provider): void {
-            $auth->extend('igniter-admin', fn($app, $name, array $config): object => $provider->createGuard(UserGuard::class, $name, $config, $auth));
-            $auth->extend('igniter-customer', fn($app, $name, array $config): object => $provider->createGuard(CustomerGuard::class, $name, $config, $auth));
+            $auth->extend('igniter-admin', fn($app, $name, array $config): object => $provider->createGuard(UserGuard::class, $name, $config, $auth, $app));
+            $auth->extend('igniter-customer', fn($app, $name, array $config): object => $provider->createGuard(CustomerGuard::class, $name, $config, $auth, $app));
         });
     }
 
@@ -91,16 +94,23 @@ class AuthServiceProvider extends ServiceProvider
         });
     }
 
-    public function createGuard($guardClass, $name, array $config, $auth): object
+    /**
+     * Build a guard from the application the auth manager passes in. In long-running workers such
+     * as Octane that is the current request's application, while $this->app is the application the
+     * worker booted with, whose request, session and cookies belong to no request being served.
+     */
+    public function createGuard($guardClass, $name, array $config, $auth, $app = null): object
     {
+        $app ??= $this->app;
+
         $guard = new $guardClass($name,
             $auth->createUserProvider($config['provider']),
-            $this->app['session.store'],
+            $app['session.store'],
         );
 
-        $guard->setCookieJar($this->app['cookie']);
-        $guard->setDispatcher($this->app['events']);
-        $guard->setRequest($this->app->refresh('request', $guard, 'setRequest'));
+        $guard->setCookieJar($app['cookie']);
+        $guard->setDispatcher($app['events']);
+        $guard->setRequest($app->refresh('request', $guard, 'setRequest'));
 
         return $guard;
     }
