@@ -10,6 +10,8 @@ use Igniter\Admin\DashboardWidgets\Charts;
 use Igniter\Admin\DashboardWidgets\Statistics;
 use Igniter\Admin\Facades\AdminMenu;
 use Igniter\Admin\Facades\Template;
+use Igniter\Admin\Widgets\Filter;
+use Igniter\Admin\Widgets\Lists;
 use Igniter\Automation\Classes\EventManager;
 use Igniter\Flame\Support\Facades\Igniter;
 use Igniter\Local\Models\Location;
@@ -27,6 +29,7 @@ use Igniter\User\Console\Commands\ClearEmptyPasswordsCommand;
 use Igniter\User\Console\Commands\ClearUserStateCommand;
 use Igniter\User\Facades\Auth;
 use Igniter\User\FormWidgets\PermissionEditor;
+use Igniter\User\Http\Actions\AssigneeController;
 use Igniter\User\Http\Middleware\Authenticate;
 use Igniter\User\Http\Middleware\InjectImpersonateBanner;
 use Igniter\User\Http\Middleware\LogUserLastSeen;
@@ -114,6 +117,7 @@ class Extension extends BaseExtension
 
         $this->registerUserPanelAndNotificationsAdminMenus();
         $this->extendDashboardChartsDatasets();
+        $this->bindAssigneeScopeToListWidgets();
 
         Location::extend(function($model): void {
             $model->relation['morphedByMany']['users'] = [User::class, 'name' => 'locationable'];
@@ -307,6 +311,21 @@ class Extension extends BaseExtension
                 'code' => 'permissioneditor',
             ],
         ];
+    }
+
+    /**
+     * Give list and filter widgets made by an assignee-aware controller the assignee scope. Registered
+     * once, at boot: the controller's AssigneeController binds the scope to each widget it is given.
+     */
+    protected function bindAssigneeScopeToListWidgets(): void
+    {
+        Lists::extend(function(Lists $widget): void {
+            $widget->getController()->getClassExtension(AssigneeController::class)?->assigneeBindListWidget($widget);
+        });
+
+        Filter::extend(function(Filter $widget): void {
+            $widget->getController()->getClassExtension(AssigneeController::class)?->assigneeBindFilterWidget($widget);
+        });
     }
 
     protected function registerEventGlobalParams()

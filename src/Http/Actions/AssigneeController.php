@@ -8,9 +8,11 @@ use Exception;
 use Igniter\Admin\Classes\AdminController;
 use Igniter\Admin\Http\Actions\FormController;
 use Igniter\Admin\Http\Actions\ListController;
+use Igniter\Admin\Widgets\Filter;
+use Igniter\Admin\Widgets\Lists;
 use Igniter\Admin\Widgets\Toolbar;
 use Igniter\System\Classes\ControllerAction;
-use Illuminate\Support\Facades\Event;
+use WeakMap;
 
 class AssigneeController extends ControllerAction
 {
@@ -26,6 +28,12 @@ class AssigneeController extends ControllerAction
     public array $requiredProperties = [];
 
     protected array $requiredConfig = [];
+
+    /** Whether this controller's list and filter widgets get the assignee scope. */
+    protected bool $assigneeScopesListWidgets = false;
+
+    /** @var WeakMap<Lists|Filter, true> The list and filter widgets already given the assignee scope. */
+    protected WeakMap $assigneeBoundWidgets;
 
     /**
      * Assignee Controller constructor.
@@ -45,8 +53,12 @@ class AssigneeController extends ControllerAction
         // Build configuration
         $this->setConfig($this->assigneeConfig, $this->requiredConfig);
 
+        $this->assigneeBoundWidgets = new WeakMap;
+
         $this->hideAction([
             'assigneeApplyScope',
+            'assigneeBindListWidget',
+            'assigneeBindFilterWidget',
         ]);
 
         $this->controller->bindEvent('controller.beforeRemap', function(): void {
@@ -99,20 +111,47 @@ class AssigneeController extends ControllerAction
 
     protected function assigneeBindListsEvents()
     {
-        if ($this->controller->isClassExtendedWith(ListController::class)) {
-            Event::listen('admin.list.extendQuery', function($listWidget, $query): void {
-                if ($this->getConfig('applyScopeOnListQuery', true)) {
-                    $this->assigneeApplyScope($query);
-                }
-            });
+        // The widgets are made later, by the page action; see assigneeBindListWidget().
+        $this->assigneeScopesListWidgets = $this->controller->isClassExtendedWith(ListController::class);
+    }
 
-            Event::listen('admin.filter.extendScopesBefore', function($widget): void {
-                $user = $this->controller->getUser();
-                if (!$this->assigneeSeesAll($user) && $user->hasRestrictedAssignableScope()) {
-                    unset($widget->scopes['assignee']);
-                }
-            });
+    /**
+     * Scope a list widget made by this controller to the staff member's assignees. The listener is
+     * bound to the widget, not the global dispatcher, so it goes away with the widget at the end of
+     * the request instead of applying to every later request in a long-running worker.
+     */
+    public function assigneeBindListWidget(Lists $widget): void
+    {
+        if (!$this->assigneeScopesListWidgets || isset($this->assigneeBoundWidgets[$widget])) {
+            return;
         }
+
+        $this->assigneeBoundWidgets[$widget] = true;
+
+        $widget->bindEvent('list.extendQuery', function($query): void {
+            if ($this->getConfig('applyScopeOnListQuery', true)) {
+                $this->assigneeApplyScope($query);
+            }
+        }, -1);
+    }
+
+    /**
+     * Hide the assignee filter from a staff member who only sees their own assignments.
+     */
+    public function assigneeBindFilterWidget(Filter $widget): void
+    {
+        if (!$this->assigneeScopesListWidgets || isset($this->assigneeBoundWidgets[$widget])) {
+            return;
+        }
+
+        $this->assigneeBoundWidgets[$widget] = true;
+
+        $widget->bindEvent('filter.extendScopesBefore', function() use ($widget): void {
+            $user = $this->controller->getUser();
+            if (!$this->assigneeSeesAll($user) && $user->hasRestrictedAssignableScope()) {
+                unset($widget->scopes['assignee']);
+            }
+        }, -1);
     }
 
     protected function assigneeBindFormEvents()
