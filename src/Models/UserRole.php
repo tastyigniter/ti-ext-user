@@ -7,6 +7,7 @@ namespace Igniter\User\Models;
 use Igniter\Flame\Database\Builder;
 use Igniter\Flame\Database\Factories\HasFactory;
 use Igniter\Flame\Database\Model;
+use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use InvalidArgumentException;
@@ -28,19 +29,10 @@ use InvalidArgumentException;
  * @method static Builder<static>|CustomerGroup dropdown(string $column, string $key = null)
  * @mixin Model
  */
+#[Table(name: 'admin_user_roles', key: 'user_role_id')]
 class UserRole extends Model
 {
     use HasFactory;
-
-    /**
-     * @var string The database table name
-     */
-    protected $table = 'admin_user_roles';
-
-    /**
-     * @var string The database table primary key
-     */
-    protected $primaryKey = 'user_role_id';
 
     public $timestamps = true;
 
@@ -48,10 +40,6 @@ class UserRole extends Model
         'hasMany' => [
             'users' => [User::class, 'foreignKey' => 'user_role_id', 'otherKey' => 'user_role_id'],
         ],
-    ];
-
-    protected $casts = [
-        'permissions' => 'array',
     ];
 
     public static function getDropdownOptions()
@@ -88,5 +76,12 @@ class UserRole extends Model
         }
 
         $this->attributes['permissions'] = empty($permissions) ? '' : json_encode($permissions, JSON_THROW_ON_ERROR);
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'permissions' => 'array',
+        ];
     }
 }

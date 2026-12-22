@@ -17,11 +17,11 @@ class AddressFactory extends Factory
     public function definition(): array
     {
         return [
-            'address_1' => $this->faker->streetAddress,
-            'address_2' => $this->faker->address,
-            'city' => $this->faker->city,
-            'state' => $this->faker->word,
-            'postcode' => $this->faker->postcode,
+            'address_1' => fake()->streetAddress,
+            'address_2' => fake()->address,
+            'city' => fake()->city,
+            'state' => fake()->word,
+            'postcode' => fake()->postcode,
             'country_id' => Country::factory(),
         ];
     }

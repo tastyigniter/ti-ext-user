@@ -88,9 +88,12 @@ class Login extends AdminController
 
         $submittedPassword = post('database_password');
         if (!is_string($submittedPassword) || !hash_equals($databasePassword, $submittedPassword)) {
-            throw ValidationException::withMessages([
-                'database_password' => lang('igniter.user::default.login.alert_setup_database_password_invalid'),
+            // Shown under the field like the form's other errors, which the setup page draws from the session.
+            $this->flashValidationErrors([
+                'database_password' => [lang('igniter.user::default.login.alert_setup_database_password_invalid')],
             ]);
+
+            return redirect()->back()->withInput(array_except(post(), ['database_password']));
         }
 
         $data = $this->validatePasses(post(), [
@@ -112,7 +115,7 @@ class Login extends AdminController
         ]);
 
         if (!$data) {
-            return redirect()->back()->withInput(post());
+            return redirect()->back()->withInput(array_except(post(), ['database_password']));
         }
 
         // Two submissions at once must not both create a super admin

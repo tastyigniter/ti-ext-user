@@ -9,6 +9,7 @@ use Igniter\Flame\Database\Factories\HasFactory;
 use Igniter\Flame\Database\Model;
 use Igniter\Flame\Database\Relations\HasMany;
 use Igniter\System\Models\Concerns\Defaultable;
+use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 
@@ -30,24 +31,11 @@ use Illuminate\Support\Carbon;
  * @property-read mixed $customer_count
  * @mixin Model
  */
+#[Table(name: 'customer_groups', key: 'customer_group_id')]
 class CustomerGroup extends Model
 {
     use Defaultable;
     use HasFactory;
-
-    /**
-     * @var string The database table name
-     */
-    protected $table = 'customer_groups';
-
-    /**
-     * @var string The database table primary key
-     */
-    protected $primaryKey = 'customer_group_id';
-
-    protected $casts = [
-        'approval' => 'boolean',
-    ];
 
     public $relation = [
         'hasMany' => [
@@ -83,5 +71,12 @@ class CustomerGroup extends Model
     public function defaultableName(): string
     {
         return $this->group_name;
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'approval' => 'boolean',
+        ];
     }
 }

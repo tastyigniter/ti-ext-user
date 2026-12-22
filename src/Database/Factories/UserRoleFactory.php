@@ -16,9 +16,9 @@ class UserRoleFactory extends Factory
     public function definition(): array
     {
         return [
-            'code' => $this->faker->slug(2),
-            'name' => $this->faker->sentence(2),
-            'description' => $this->faker->paragraph(),
+            'code' => fake()->slug(2),
+            'name' => fake()->sentence(2),
+            'description' => fake()->paragraph(),
             'permissions' => [
                 'Admin.Dashboard' => 1,
                 'Admin.Users' => 1,

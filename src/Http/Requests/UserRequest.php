@@ -60,6 +60,11 @@ class UserRequest extends FormRequest
             $rules['password'] = ['exclude_without:password_confirm', 'nullable', 'string', Password::min(8)->numbers()->symbols()->letters()->mixedCase(), 'same:password_confirm'];
         }
 
+        // Only super users change these, see Users::formExtendFields()
+        if (AdminAuth::check() && !AdminAuth::isSuperUser()) {
+            unset($rules['super_user'], $rules['user_role_id'], $rules['status']);
+        }
+
         return $rules;
     }
 

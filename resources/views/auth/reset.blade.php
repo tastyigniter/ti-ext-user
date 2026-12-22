@@ -31,7 +31,7 @@
                             id="password"
                             class="form-control"
                             name="password"
-                            placeholder="@lang('igniter.user::default.login.label_password')"
+                            placeholder="{{ __('igniter.user::default.login.label_password') }}"
                         />
                         {!! form_error('password', '<span class="text-danger">', '</span>') !!}
                     </div>
@@ -41,7 +41,7 @@
                             id="password-confirm"
                             class="form-control"
                             name="password_confirm"
-                            placeholder="@lang('igniter.user::default.login.label_password_confirm')"
+                            placeholder="{{ __('igniter.user::default.login.label_password_confirm') }}"
                         />
                         {!! form_error('password_confirm', '<span class="text-danger">', '</span>') !!}
                     </div>

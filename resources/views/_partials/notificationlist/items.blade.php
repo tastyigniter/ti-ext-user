@@ -6,7 +6,7 @@
                 <a
                     class="cursor-pointer"
                     data-request="{{$this->getEventHandler('onMarkAsRead')}}"
-                    title="@lang('igniter.user::default.notifications.button_mark_as_read')"
+                    title="{{ __('igniter.user::default.notifications.button_mark_as_read') }}"
                 ><i class="fa fa-check"></i></a>
             </div>
         @endif

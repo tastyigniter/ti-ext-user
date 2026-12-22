@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Igniter\User\Tests\Http\Requests;
 
 use Igniter\User\Http\Requests\UserRequest;
+use Igniter\User\Models\User;
 use Illuminate\Routing\Route;
 use Illuminate\Validation\Rules\Password;
 
@@ -98,4 +99,12 @@ it('unique email rule ignores the user being updated', function(): void {
 
     expect($rules['email'][3]->__toString())->toBe('unique:admin_users,NULL,"7",user_id')
         ->and($rules['username'][3]->__toString())->toBe('unique:admin_users,NULL,"7",user_id');
+});
+
+it('only accepts access fields from super users', function(): void {
+    $this->actingAs(User::factory()->create(['super_user' => false]), 'igniter-admin');
+    expect((new UserRequest)->rules())->not->toHaveKeys(['super_user', 'user_role_id', 'status']);
+
+    $this->actingAs(User::factory()->superUser()->create(), 'igniter-admin');
+    expect((new UserRequest)->rules())->toHaveKeys(['super_user', 'user_role_id', 'status']);
 });

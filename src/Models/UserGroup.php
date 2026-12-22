@@ -9,6 +9,7 @@ use Igniter\Flame\Database\Factories\HasFactory;
 use Igniter\Flame\Database\Model;
 use Igniter\Flame\Database\Relations\BelongsToMany;
 use Igniter\Flame\Database\Relations\HasMany;
+use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 
@@ -33,6 +34,7 @@ use Illuminate\Support\Carbon;
  * @method static HasMany<static>|AssignableLog assignable_logs()
  * @mixin Model
  */
+#[Table(name: 'admin_user_groups', key: 'user_group_id')]
 class UserGroup extends Model
 {
     use HasFactory;
@@ -41,16 +43,6 @@ class UserGroup extends Model
 
     public const int AUTO_ASSIGN_LOAD_BALANCED = 2;
 
-    /**
-     * @var string The database table name
-     */
-    protected $table = 'admin_user_groups';
-
-    /**
-     * @var string The database table primary key
-     */
-    protected $primaryKey = 'user_group_id';
-
     public $relation = [
         'hasMany' => [
             'assignable_logs' => [AssignableLog::class, 'foreignKey' => 'assignee_group_id'],
@@ -58,13 +50,6 @@ class UserGroup extends Model
         'belongsToMany' => [
             'users' => [User::class, 'table' => 'admin_users_groups'],
         ],
-    ];
-
-    protected $casts = [
-        'auto_assign' => 'boolean',
-        'auto_assign_mode' => 'integer',
-        'auto_assign_limit' => 'integer',
-        'auto_assign_availability' => 'boolean',
     ];
 
     public $timestamps = true;
@@ -142,5 +127,15 @@ class UserGroup extends Model
         });
 
         return $assignees->sortBy('assign_value')->first();
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'auto_assign' => 'boolean',
+            'auto_assign_mode' => 'integer',
+            'auto_assign_limit' => 'integer',
+            'auto_assign_availability' => 'boolean',
+        ];
     }
 }

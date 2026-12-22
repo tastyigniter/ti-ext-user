@@ -16,18 +16,18 @@ class CustomerFactory extends Factory
     public function definition(): array
     {
         return [
-            'first_name' => $this->faker->firstName(),
-            'last_name' => $this->faker->lastName(),
-            'email' => $this->faker->email(),
+            'first_name' => fake()->firstName(),
+            'last_name' => fake()->lastName(),
+            'email' => fake()->email(),
             'password' => '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', // password
-            'telephone' => $this->faker->phoneNumber(),
-            'newsletter' => $this->faker->boolean(),
-            'address_id' => $this->faker->numberBetween(1, 9999),
-            'customer_group_id' => $this->faker->numberBetween(1, 9999),
+            'telephone' => fake()->phoneNumber(),
+            'newsletter' => fake()->boolean(),
+            'address_id' => fake()->numberBetween(1, 9999),
+            'customer_group_id' => fake()->numberBetween(1, 9999),
             'status' => true,
-            'is_activated' => $this->faker->boolean(),
+            'is_activated' => fake()->boolean(),
             'email_verified_at' => now(),
-            'ip_address' => $this->faker->ipv6(),
+            'ip_address' => fake()->ipv6(),
         ];
     }
 }

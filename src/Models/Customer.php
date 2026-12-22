@@ -22,6 +22,9 @@ use Igniter\User\Auth\Models\User as AuthUserModel;
 use Igniter\User\Exceptions\CustomerNotApprovedException;
 use Igniter\User\Exceptions\EmailNotVerifiedException;
 use Igniter\User\Models\Concerns\SendsInvite;
+use Illuminate\Database\Eloquent\Attributes\Guarded;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Notifications\DatabaseNotificationCollection;
 use Illuminate\Support\Carbon;
@@ -75,6 +78,12 @@ use Override;
  * @method static array pluckDates(string $column, string $keyFormat = 'Y-m', string $valueFormat = 'F Y')
  * @mixin Model
  */
+#[Guarded([
+    'reset_code', 'activation_code', 'remember_token',
+    'email_verified_at', 'email_verification_sent_at',
+])]
+#[Hidden(['password', 'remember_token', 'reset_code', 'reset_time', 'activation_code', 'ip_address'])]
+#[Table(name: 'customers', key: 'customer_id')]
 class Customer extends AuthUserModel
 {
     use HasFactory;
@@ -84,26 +93,9 @@ class Customer extends AuthUserModel
     use Switchable;
 
     /**
-     * @var string The database table name
-     */
-    protected $table = 'customers';
-
-    /**
-     * @var string The database table primary key
-     */
-    protected $primaryKey = 'customer_id';
-
-    /**
      * Number of days an email verification link stays valid.
      */
     public const int EMAIL_VERIFICATION_EXPIRE_DAYS = 7;
-
-    protected $guarded = [
-        'reset_code', 'activation_code', 'remember_token',
-        'email_verified_at', 'email_verification_sent_at',
-    ];
-
-    protected $hidden = ['password', 'remember_token', 'reset_code', 'reset_time', 'activation_code', 'ip_address'];
 
     public $timestamps = true;
 
@@ -122,22 +114,6 @@ class Customer extends AuthUserModel
     protected $purgeable = ['addresses'];
 
     public $appends = ['full_name'];
-
-    protected $casts = [
-        'customer_id' => 'integer',
-        'password' => 'hashed',
-        'address_id' => 'integer',
-        'customer_group_id' => 'integer',
-        'newsletter' => 'boolean',
-        'status' => 'boolean',
-        'is_activated' => 'boolean',
-        'last_login' => 'datetime',
-        'invited_at' => 'datetime',
-        'activated_at' => 'datetime',
-        'email_verified_at' => 'datetime',
-        'email_verification_sent_at' => 'datetime',
-        'reset_time' => 'datetime',
-    ];
 
     protected $attributes = [
         'last_location_area' => '',
@@ -610,5 +586,24 @@ class Customer extends AuthUserModel
     public function receivesBroadcastNotificationsOn(): string
     {
         return 'main.users.'.$this->getKey();
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'customer_id' => 'integer',
+            'password' => 'hashed',
+            'address_id' => 'integer',
+            'customer_group_id' => 'integer',
+            'newsletter' => 'boolean',
+            'status' => 'boolean',
+            'is_activated' => 'boolean',
+            'last_login' => 'datetime',
+            'invited_at' => 'datetime',
+            'activated_at' => 'datetime',
+            'email_verified_at' => 'datetime',
+            'email_verification_sent_at' => 'datetime',
+            'reset_time' => 'datetime',
+        ];
     }
 }

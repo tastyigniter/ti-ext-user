@@ -380,10 +380,13 @@ it('refuses the initial setup without the database password', function(mixed $da
     request()->request->add(validSetupInput(['database_password' => $databasePassword]));
     AdminAuth::shouldReceive('getProvider')->never();
 
-    expect(fn(): RedirectResponse => (new Login)->onCompleteSetup())
-        ->toThrow(ValidationException::class, lang('igniter.user::default.login.alert_setup_database_password_invalid'));
-
-    expect(User::query()->exists())->toBeFalse();
+    expect((new Login)->onCompleteSetup())->toBeInstanceOf(RedirectResponse::class)
+        ->and(session('admin_errors') ?? session('errors'))->toBe([
+            'database_password' => [lang('igniter.user::default.login.alert_setup_database_password_invalid')],
+        ])
+        ->and(session()->getOldInput())->not->toHaveKey('database_password')
+        ->and(session()->getOldInput('name'))->toBe('Test Admin')
+        ->and(User::query()->exists())->toBeFalse();
 })->with([
     'missing' => [null],
     'empty' => [''],
@@ -411,6 +414,25 @@ it('creates a super admin through the setup form with the database password', fu
     ]);
 
     expect(User::query()->where('email', 'attacker@example.com')->where('super_user', true)->exists())->toBeTrue();
+});
+
+it('shows a wrong database password under its field on the initial setup page', function(): void {
+    withoutAdminUsers();
+    setInstallDatabasePassword('db-secret');
+
+    $this->from(admin_url('login'))
+        ->post(admin_url('login'), validSetupInput(['database_password' => 'wrong-secret']), [
+            'X-Requested-With' => 'XMLHttpRequest',
+            'X-IGNITER-REQUEST-HANDLER' => 'onCompleteSetup',
+        ])
+        ->assertJson(['X_IGNITER_REDIRECT' => admin_url('login')]);
+
+    $this->get(admin_url('login'))
+        ->assertOk()
+        ->assertSee(lang('igniter.user::default.login.alert_setup_database_password_invalid'))
+        ->assertDontSee('wrong-secret');
+
+    expect(User::query()->exists())->toBeFalse();
 });
 
 it('shows the database password field on the initial setup page', function(): void {

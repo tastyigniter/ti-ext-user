@@ -6,14 +6,14 @@ namespace Igniter\User\Console\Commands;
 
 use Igniter\User\Jobs\AllocateAssignable;
 use Igniter\User\Models\AssignableLog;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
+#[Description('Allocate assignables to assignees')]
+#[Signature('igniter:assignable-allocate')]
 class AllocatorCommand extends Command
 {
-    protected $signature = 'igniter:assignable-allocate';
-
-    protected $description = 'Allocate assignables to assignees';
-
     /**
      * Execute the console command.
      */
