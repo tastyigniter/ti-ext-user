@@ -55,12 +55,6 @@ parameters:
 			path: src/Models/Address.php
 
 		-
-			message: '#^Parameter \#2 \$callback of method Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>\:\:whereHas\(\) expects \(Closure\(Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>\)\: mixed\)\|null, Closure\(Igniter\\Flame\\Database\\Builder\)\: Igniter\\Flame\\Database\\Builder given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Models/Address.php
-
-		-
 			message: '#^Method Igniter\\User\\Models\\AssignableLog\:\:getUnAssignedQueue\(\) should return Igniter\\Flame\\Database\\Builder but returns Illuminate\\Database\\Query\\Builder\.$#'
 			identifier: return.type
 			count: 1
