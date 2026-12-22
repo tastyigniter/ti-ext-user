@@ -7,6 +7,7 @@ namespace Igniter\User\Models\Concerns;
 use Igniter\Flame\Database\Builder;
 use Igniter\Flame\Database\Relations\BelongsTo;
 use Igniter\Flame\Database\Relations\HasMany;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Model;
 
 trait HasCustomer
@@ -23,7 +24,7 @@ trait HasCustomer
             return $query->where($qualifiedColumnName, $customerId);
         }
 
-        return $query->whereHas($this->getCustomerRelationName(), fn(Builder $query) => $query->where($qualifiedColumnName, $customerId));
+        return $query->whereHas($this->getCustomerRelationName(), fn(EloquentBuilder $query) => $query->where($qualifiedColumnName, $customerId));
     }
 
     protected function getCustomerRelationName(): string

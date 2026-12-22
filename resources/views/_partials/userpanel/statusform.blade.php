@@ -32,7 +32,7 @@
                       class="form-control"
                       name="message"
                       value="{{ $message }}"
-                      placeholder="@lang('igniter.user::default.staff_status.text_lunch_break')"
+                      placeholder="{{ __('igniter.user::default.staff_status.text_lunch_break') }}"
                     >
                 </div>
                 <div
