@@ -38,8 +38,8 @@ class SendEmailVerification
             new ApplicationException(lang('igniter.user::default.login.alert_verification_throttled')),
         );
 
-        RateLimiter::hit($emailKey, static::EMAIL_DECAY_SECONDS);
-        RateLimiter::hit($ipKey, static::IP_DECAY_SECONDS);
+        RateLimiter::increment($emailKey, static::EMAIL_DECAY_SECONDS);
+        RateLimiter::increment($ipKey, static::IP_DECAY_SECONDS);
 
         (new Timebox)->call(function() use ($email, $linkBuilder): void {
             $customer = Customer::query()->where('email', $email)->first();
