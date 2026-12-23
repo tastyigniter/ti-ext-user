@@ -295,3 +295,41 @@ it('throws exception when unauthorized to impersonate user', function(): void {
 
     (new Users)->onImpersonate('edit', $user->getKey());
 });
+
+it('does not let staff raise their own access from the account page', function(array $posted): void {
+    $role = UserRole::factory()->create(['permissions' => ['Admin.Dashboard' => 1]]);
+    $user = User::factory()->create(['super_user' => false, 'status' => true, 'user_role_id' => $role->getKey()]);
+
+    $this->actingAs($user, 'igniter-admin')
+        ->patch(route('igniter.user.users', ['slug' => 'account']), array_replace_recursive([
+            'User' => ['name' => 'Changed Name', 'email' => $user->email, 'username' => $user->username],
+        ], $posted), [
+            'X-Requested-With' => 'XMLHttpRequest',
+            'X-IGNITER-REQUEST-HANDLER' => 'onSave',
+        ]);
+
+    expect($user->fresh())
+        ->name->toBe('Changed Name')
+        ->super_user->toBeFalse()
+        ->user_role_id->toBe($role->getKey())
+        ->status->toBeTrue();
+})->with([
+    'outside the form' => [['super_user' => 1, 'user_role_id' => 9999, 'status' => 0]],
+    'inside the form' => [['User' => ['super_user' => 1, 'user_role_id' => 9999, 'status' => 0]]],
+]);
+
+it('does not bulk delete super users for other staff', function(): void {
+    $role = UserRole::factory()->create(['permissions' => ['Admin.Staffs' => 1, 'Admin.DeleteStaffs' => 1]]);
+    $user = User::factory()->create(['super_user' => false, 'status' => true, 'user_role_id' => $role->getKey()]);
+    $superUser = User::factory()->superUser()->create();
+    $staff = User::factory()->create(['super_user' => false]);
+
+    $this->actingAs($user, 'igniter-admin')
+        ->post(route('igniter.user.users'), ['checked' => [$superUser->getKey(), $staff->getKey()]], [
+            'X-Requested-With' => 'XMLHttpRequest',
+            'X-IGNITER-REQUEST-HANDLER' => 'onDelete',
+        ]);
+
+    expect(User::find($superUser->getKey()))->not->toBeNull()
+        ->and(User::find($staff->getKey()))->toBeNull();
+});
