@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Igniter\User\Tests\Jobs;
 
 use Igniter\Cart\Models\Order;
+use Igniter\System\Models\Settings;
 use Igniter\User\Jobs\AllocateAssignable;
 use Igniter\User\Models\AssignableLog;
 use Igniter\User\Models\User;
@@ -83,4 +84,53 @@ it('deletes job when no assignee is available and last attempt', function(): voi
     $job->shouldReceive('delete')->once();
 
     $job->handle();
+});
+
+function allocatorJob(int $attempt, ?int $assigneeId = null): AllocateAssignable
+{
+    $userGroup = Mockery::mock(UserGroup::class)->makePartial();
+    $userGroup->shouldReceive('findAvailableAssignee')->andReturn(null);
+
+    $assignableLog = Mockery::mock(AssignableLog::class)->makePartial();
+    $assignableLog->shouldReceive('getKey')->andReturn(5);
+    $assignableLog->shouldReceive('extendableGet')->with('assignee_id')->andReturn($assigneeId);
+    $assignableLog->shouldReceive('extendableGet')->with('assignable')->andReturn(Mockery::mock(Order::class)->makePartial());
+    $assignableLog->shouldReceive('extendableGet')->with('assignee_group')->andReturn($userGroup);
+
+    $job = Mockery::mock(AllocateAssignable::class, [$assignableLog])->makePartial();
+    $job->shouldReceive('attempts')->andReturn($attempt);
+
+    return $job;
+}
+
+it('keeps its slot while it waits for another attempt', function(): void {
+    Settings::set('allocator_slots', [], 'prefs');
+
+    allocatorJob(attempt: 1)->handle();
+
+    expect(Settings::get('allocator_slots', null, 'prefs'))->toHaveKey(5);
+});
+
+it('frees its slot when no assignee is available on the last attempt', function(): void {
+    Settings::set('allocator_slots', [4 => now()->getTimestamp()], 'prefs');
+
+    allocatorJob(attempt: 3)->handle();
+
+    expect(Settings::get('allocator_slots', null, 'prefs'))->toHaveKey(4)->not->toHaveKey(5);
+});
+
+it('frees its slot when someone was assigned between attempts', function(): void {
+    Settings::set('allocator_slots', [5 => now()->getTimestamp()], 'prefs');
+
+    allocatorJob(attempt: 2, assigneeId: 1)->handle();
+
+    expect(Settings::get('allocator_slots', null, 'prefs'))->not->toHaveKey(5);
+});
+
+it('frees its slot when the queue gives up on it', function(): void {
+    Settings::set('allocator_slots', [5 => now()->getTimestamp()], 'prefs');
+
+    allocatorJob(attempt: 1)->failed();
+
+    expect(Settings::get('allocator_slots', null, 'prefs'))->not->toHaveKey(5);
 });

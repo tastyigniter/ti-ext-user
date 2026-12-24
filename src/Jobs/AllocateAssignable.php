@@ -36,45 +36,52 @@ class AllocateAssignable implements ShouldQueue
 
     public function handle(): void
     {
-        $lastAttempt = $this->attempts() >= $this->tries;
-
         try {
-            if ($this->assignableLog->assignee_id) {
-                return;
-            }
-
-            if ((!$this->assignableLog->assignable instanceof Order && !$this->assignableLog->assignable instanceof Reservation)
-                || !in_array(Assignable::class, class_uses_recursive($this->assignableLog->assignable::class))
-            ) {
-                return;
-            }
-
-            if (!$this->assignableLog->assignee_group instanceof UserGroup) {
-                return;
-            }
-
-            AllocatorCommand::addSlot($this->assignableLog->getKey());
-
-            if (!$assignee = $this->assignableLog->assignee_group->findAvailableAssignee()) {
-                throw new SystemException(lang('igniter.user::default.user_groups.alert_no_available_assignee'));
-            }
-
-            $this->assignableLog->assignable->assignTo($assignee);
-
-            AllocatorCommand::removeSlot($this->assignableLog->getKey());
-
-            return;
+            $this->allocate();
         } catch (Exception) {
-            if (!$lastAttempt) {
-                $waitInSeconds = $this->waitInSecondsAfterAttempt($this->attempts());
+            if ($this->attempts() < $this->tries) {
+                $this->release($this->waitInSecondsAfterAttempt($this->attempts()));
 
-                $this->release($waitInSeconds);
+                return;
             }
-        }
 
-        if ($lastAttempt) {
             $this->delete();
         }
+
+        AllocatorCommand::removeSlot($this->assignableLog->getKey());
+    }
+
+    /**
+     * Frees the slot when the queue gives up on the job, for example after a timeout.
+     */
+    public function failed(): void
+    {
+        AllocatorCommand::removeSlot($this->assignableLog->getKey());
+    }
+
+    protected function allocate(): void
+    {
+        if ($this->assignableLog->assignee_id) {
+            return;
+        }
+
+        if ((!$this->assignableLog->assignable instanceof Order && !$this->assignableLog->assignable instanceof Reservation)
+            || !in_array(Assignable::class, class_uses_recursive($this->assignableLog->assignable::class))
+        ) {
+            return;
+        }
+
+        if (!$this->assignableLog->assignee_group instanceof UserGroup) {
+            return;
+        }
+
+        AllocatorCommand::addSlot($this->assignableLog->getKey());
+
+        if (!$assignee = $this->assignableLog->assignee_group->findAvailableAssignee()) {
+            throw new SystemException(lang('igniter.user::default.user_groups.alert_no_available_assignee'));
+        }
+
+        $this->assignableLog->assignable->assignTo($assignee);
     }
 
     protected function waitInSecondsAfterAttempt(int $attempt): int
