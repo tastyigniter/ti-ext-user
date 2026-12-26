@@ -198,6 +198,16 @@ it('removes assignee scope when user has restricted scope', function(): void {
     expect($widget->scopes)->not->toHaveKey('assignee');
 });
 
+it('keeps the assignee scope on filters made before the controller is remapped', function(): void {
+    $controller = assigneeAwareController(User::factory()->create(['sale_permission' => 3]));
+
+    $widget = new Filter($controller);
+    $widget->scopes = ['assignee' => 'some_scope'];
+    $widget->fireSystemEvent('admin.filter.extendScopesBefore');
+
+    expect($widget->scopes)->toHaveKey('assignee');
+});
+
 it('does not add global list or filter listeners on each request', function(): void {
     $listListeners = count(Event::getListeners('admin.list.extendQuery'));
     $filterListeners = count(Event::getListeners('admin.filter.extendScopesBefore'));
