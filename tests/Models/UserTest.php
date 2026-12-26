@@ -7,18 +7,22 @@ namespace Igniter\User\Tests\Models;
 use Carbon\Carbon;
 use Igniter\Flame\Database\Builder;
 use Igniter\Flame\Database\Traits\Purgeable;
+use Igniter\Flame\Translation\Models\Translation;
 use Igniter\Local\Models\Concerns\Locationable;
 use Igniter\Local\Models\Location;
 use Igniter\System\Models\Concerns\SendsMailTemplate;
 use Igniter\System\Models\Concerns\Switchable;
 use Igniter\System\Models\Language;
+use Igniter\User\Classes\Notification;
 use Igniter\User\Classes\PermissionManager;
 use Igniter\User\Models\AssignableLog;
 use Igniter\User\Models\Concerns\SendsInvite;
 use Igniter\User\Models\User;
 use Igniter\User\Models\UserGroup;
 use Igniter\User\Models\UserRole;
+use Illuminate\Support\Facades\Notification as NotificationFacade;
 use Mockery;
+use Override;
 
 it('returns correct full name', function(): void {
     $user = Mockery::mock(User::class)->makePartial();
@@ -420,4 +424,41 @@ it('does not serialize credentials or reset codes', function(): void {
     expect($user->fresh()->toArray())->not->toHaveKeys([
         'password', 'remember_token', 'reset_code', 'reset_time', 'activation_code',
     ]);
+});
+
+it('writes alerts in the language of the staff member who gets them', function(): void {
+    $language = fn(string $code, array $attributes = []): Language => Language::factory()->create([
+        'code' => $code, 'status' => true, 'is_default' => false, ...$attributes,
+    ]);
+    $language('fr')->makeDefault();
+    $spanish = $language('es');
+    $disabled = $language('de', ['status' => false]);
+    foreach (['en' => 'New', 'fr' => 'Nouveau', 'es' => 'Nuevo', 'de' => 'Neu'] as $locale => $text) {
+        Translation::create(['locale' => $locale, 'namespace' => 'igniter', 'group' => 'default', 'item' => 'text_alert_check', 'text' => $text]);
+    }
+    $notification = new class extends Notification
+    {
+        #[Override]
+        public function via(object $notifiable): array
+        {
+            return ['database'];
+        }
+
+        #[Override]
+        public function getTitle(): string
+        {
+            return lang('igniter::default.text_alert_check');
+        }
+    };
+    $titleFor = function(?int $languageId) use ($notification): string {
+        $user = User::factory()->create(['language_id' => $languageId]);
+        NotificationFacade::sendNow($user, $notification);
+
+        return $user->notifications()->first()->data['title'];
+    };
+
+    expect($titleFor($spanish->getKey()))->toBe('Nuevo')
+        ->and($titleFor(null))->toBe('Nouveau')
+        ->and($titleFor($disabled->getKey()))->toBe('Nouveau')
+        ->and(app()->getLocale())->toBe('en');
 });

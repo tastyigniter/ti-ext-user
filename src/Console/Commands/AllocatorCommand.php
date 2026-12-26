@@ -15,6 +15,12 @@ use Illuminate\Console\Command;
 class AllocatorCommand extends Command
 {
     /**
+     * Seconds after which a slot counts as abandoned. Jobs retry for about two minutes, and
+     * some never get to free their slot, for example when their log was deleted meanwhile.
+     */
+    protected const int SLOT_LIFETIME = 3600;
+
+    /**
      * Execute the console command.
      */
     public function handle(): void
@@ -30,13 +36,13 @@ class AllocatorCommand extends Command
 
     public static function addSlot($slot): void
     {
-        $slots = (array)params('allocator_slots', []);
+        $slots = self::activeSlots();
         if (!is_array($slot)) {
             $slot = [$slot];
         }
 
         foreach ($slot as $item) {
-            $slots[$item] = true;
+            $slots[$item] = now()->getTimestamp();
         }
 
         setting()->setPref('allocator_slots', $slots);
@@ -44,17 +50,30 @@ class AllocatorCommand extends Command
 
     public static function removeSlot(mixed $slot): void
     {
-        $slots = (array)params('allocator_slots', []);
+        $slots = self::activeSlots();
 
         unset($slots[$slot]);
 
         setting()->setPref('allocator_slots', $slots);
     }
 
+    /**
+     * Slots without a time were taken by earlier versions, which could leave them behind for good.
+     */
+    protected static function activeSlots(): array
+    {
+        $expiresAt = now()->getTimestamp() - self::SLOT_LIFETIME;
+
+        return array_filter(
+            (array)params('allocator_slots', []),
+            fn(mixed $takenAt): bool => is_int($takenAt) && $takenAt > $expiresAt,
+        );
+    }
+
     protected static function countAvailableSlot(): int
     {
         $slotMaxCount = (int)params('allocator_slot_size', 10);
-        $slotSize = count((array)params('allocator_slots', []));
+        $slotSize = count(self::activeSlots());
 
         return ($slotSize < $slotMaxCount)
             ? $slotMaxCount - $slotSize : 0;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Igniter\User\Tests\Http\Middleware;
 
+use Igniter\Flame\Support\Facades\Igniter;
 use Igniter\User\Http\Middleware\ThrottleRequests;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
@@ -39,6 +40,16 @@ it('throttles request when shouldThrottleRequest returns true', function(): void
     });
 
     expect(fn() => $this->middleware->handle($request, $this->next))->toThrow(ThrottleRequestsException::class);
+});
+
+it('does not throttle admin requests', function(): void {
+    Igniter::partialMock()->shouldReceive('runningInAdmin')->andReturnTrue();
+    $request = request();
+    $request->headers->set('x-igniter-request-handler', 'login::onLogin');
+
+    Event::listen('igniter.user.beforeThrottleRequest', fn(): bool => throw new \LogicException('Admin requests must not be throttled'));
+
+    expect($this->middleware->handle($request, $this->next))->toBe('next');
 });
 
 it('does not throttle request when shouldThrottleRequest returns false', function(): void {
