@@ -10,6 +10,8 @@ use Igniter\User\Jobs\AllocateAssignable;
 use Igniter\User\Models\AssignableLog;
 use Igniter\User\Models\User;
 use Igniter\User\Models\UserGroup;
+use Illuminate\Queue\Jobs\SyncJob;
+use Illuminate\Support\Facades\Queue;
 use Mockery;
 use stdClass;
 
@@ -20,6 +22,7 @@ it('allocates assignable successfully when assignee is available', function(): v
     $assignable = Mockery::mock(Order::class)->makePartial();
     $assignableLog->shouldReceive('extendableGet')->with('assignable')->andReturn($assignable);
     $assignableLog->shouldReceive('extendableGet')->with('assignee_id')->andReturn(null);
+    $assignableLog->shouldReceive('extendableGet')->with('assignee_group_id')->andReturn(null);
     $assignableLog->shouldReceive('extendableGet')->with('assignee_group')->andReturn($userGroup);
     $userGroup->shouldReceive('findAvailableAssignee')->andReturn($assignee);
     $assignableLog->assignable->shouldReceive('assignTo')->with($assignee)->once();
@@ -49,6 +52,7 @@ it('does not allocate when assignee_group is not an instance of UserGroup', func
     $assignable = Mockery::mock(Order::class)->makePartial();
     $assignableLog->shouldReceive('extendableGet')->with('assignee_id')->andReturnNull();
     $assignableLog->shouldReceive('extendableGet')->with('assignable')->andReturn($assignable);
+    $assignableLog->shouldReceive('extendableGet')->with('assignee_group_id')->andReturn(null);
     $assignableLog->shouldReceive('extendableGet')->with('assignee_group')->andReturnNull()->once();
 
     (new AllocateAssignable($assignableLog))->handle();
@@ -60,6 +64,7 @@ it('retries allocation when no assignee is available and not last attempt', func
     $userGroup = Mockery::mock(UserGroup::class)->makePartial();
     $assignableLog->shouldReceive('extendableGet')->with('assignee_id')->andReturnNull();
     $assignableLog->shouldReceive('extendableGet')->with('assignable')->andReturn($assignable);
+    $assignableLog->shouldReceive('extendableGet')->with('assignee_group_id')->andReturn(null);
     $assignableLog->shouldReceive('extendableGet')->with('assignee_group')->andReturn($userGroup);
     $userGroup->shouldReceive('findAvailableAssignee')->andReturn(null);
 
@@ -76,6 +81,7 @@ it('deletes job when no assignee is available and last attempt', function(): voi
     $userGroup = Mockery::mock(UserGroup::class)->makePartial();
     $assignableLog->shouldReceive('extendableGet')->with('assignee_id')->andReturnNull();
     $assignableLog->shouldReceive('extendableGet')->with('assignable')->andReturn($assignable);
+    $assignableLog->shouldReceive('extendableGet')->with('assignee_group_id')->andReturn(null);
     $assignableLog->shouldReceive('extendableGet')->with('assignee_group')->andReturn($userGroup);
     $userGroup->shouldReceive('findAvailableAssignee')->andReturn(null);
 
@@ -95,6 +101,7 @@ function allocatorJob(int $attempt, ?int $assigneeId = null): AllocateAssignable
     $assignableLog->shouldReceive('getKey')->andReturn(5);
     $assignableLog->shouldReceive('extendableGet')->with('assignee_id')->andReturn($assigneeId);
     $assignableLog->shouldReceive('extendableGet')->with('assignable')->andReturn(Mockery::mock(Order::class)->makePartial());
+    $assignableLog->shouldReceive('extendableGet')->with('assignee_group_id')->andReturn(null);
     $assignableLog->shouldReceive('extendableGet')->with('assignee_group')->andReturn($userGroup);
 
     $job = Mockery::mock(AllocateAssignable::class, [$assignableLog])->makePartial();
@@ -131,6 +138,64 @@ it('frees its slot when the queue gives up on it', function(): void {
     Settings::set('allocator_slots', [5 => now()->getTimestamp()], 'prefs');
 
     allocatorJob(attempt: 1)->failed();
+
+    expect(Settings::get('allocator_slots', null, 'prefs'))->not->toHaveKey(5);
+});
+
+function waitingOrderLog(): AssignableLog
+{
+    $group = UserGroup::factory()->create(['auto_assign' => 1, 'auto_assign_mode' => UserGroup::AUTO_ASSIGN_ROUND_ROBIN]);
+    $group->users()->attach(User::factory()->create(['status' => 1])->getKey());
+
+    return Order::factory()->create()->assignToGroup($group);
+}
+
+it('assigns the order to someone in the group', function(): void {
+    $log = waitingOrderLog();
+
+    (new AllocateAssignable($log))->handle();
+
+    expect($log->assignable()->first()->assignee_id)->toBe($log->assignee_group->users()->first()->getKey())
+        ->and(Settings::get('allocator_slots', null, 'prefs'))->not->toHaveKey($log->getKey());
+});
+
+it('does not assign an order again', function(): void {
+    $log = waitingOrderLog();
+    $log->assignable->assignTo($other = User::factory()->create());
+
+    (new AllocateAssignable($log))->handle();
+
+    expect($log->assignable()->first()->assignee_id)->toBe($other->getKey());
+});
+
+it('does not assign an order that was moved to another group', function(): void {
+    $log = waitingOrderLog();
+    $log->assignable->assignToGroup($otherGroup = UserGroup::factory()->create());
+
+    (new AllocateAssignable($log))->handle();
+
+    expect($log->assignable()->first()->assignee_id)->toBeNull()
+        ->and($log->assignable()->first()->assignee_group_id)->toBe($otherGroup->getKey());
+});
+
+it('queues one job per order until the job is done', function(): void {
+    Queue::fake();
+    $log = waitingOrderLog();
+    $otherLog = waitingOrderLog();
+
+    AllocateAssignable::dispatch($log);
+    AllocateAssignable::dispatch($log);
+    AllocateAssignable::dispatch($otherLog);
+
+    Queue::assertPushed(AllocateAssignable::class, 2);
+});
+
+it('leaves the next attempt to the allocator on the sync queue', function(): void {
+    Settings::set('allocator_slots', [], 'prefs');
+    $job = allocatorJob(attempt: 1);
+    $job->job = new SyncJob(app(), '{}', 'sync', 'sync');
+
+    $job->handle();
 
     expect(Settings::get('allocator_slots', null, 'prefs'))->not->toHaveKey(5);
 });

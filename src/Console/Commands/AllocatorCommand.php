@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Igniter\User\Console\Commands;
 
+use Igniter\System\Models\Settings;
 use Igniter\User\Jobs\AllocateAssignable;
 use Igniter\User\Models\AssignableLog;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 
 #[Description('Allocate assignables to assignees')]
 #[Signature('igniter:assignable-allocate')]
@@ -30,31 +32,34 @@ class AllocatorCommand extends Command
         }
 
         AssignableLog::getUnAssignedQueue($availableSlotCount)
+            ->whereKeyNot(array_keys(self::activeSlots()))
             ->lazy()
             ->each(fn($assignableLog) => AllocateAssignable::dispatch($assignableLog));
     }
 
     public static function addSlot($slot): void
     {
-        $slots = self::activeSlots();
-        if (!is_array($slot)) {
-            $slot = [$slot];
-        }
+        $taken = array_fill_keys((array)$slot, now()->getTimestamp());
 
-        foreach ($slot as $item) {
-            $slots[$item] = now()->getTimestamp();
-        }
-
-        setting()->setPref('allocator_slots', $slots);
+        self::updateSlots(fn(array $slots): array => $taken + $slots);
     }
 
     public static function removeSlot(mixed $slot): void
     {
-        $slots = self::activeSlots();
+        self::updateSlots(fn(array $slots): array => array_diff_key($slots, [$slot => true]));
+    }
 
-        unset($slots[$slot]);
+    /**
+     * Queue workers change the slots at the same time, so each change waits for the one before it.
+     */
+    protected static function updateSlots(callable $callback): void
+    {
+        Cache::lock('igniter.user.allocator-slots', 10)->block(10, function() use ($callback): void {
+            // This worker may have read the slots before another one changed them
+            resolve(Settings::class)->resetFieldValues();
 
-        setting()->setPref('allocator_slots', $slots);
+            setting()->setPref('allocator_slots', $callback(self::activeSlots()));
+        });
     }
 
     /**

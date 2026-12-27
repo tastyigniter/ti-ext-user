@@ -12,10 +12,12 @@ use Igniter\User\Console\Commands\AllocatorCommand;
 use Igniter\User\Models\AssignableLog;
 use Igniter\User\Models\Concerns\Assignable;
 use Igniter\User\Models\UserGroup;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Jobs\SyncJob;
 
-class AllocateAssignable implements ShouldQueue
+class AllocateAssignable implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
 
@@ -29,9 +31,22 @@ class AllocateAssignable implements ShouldQueue
      */
     public $tries = 3;
 
+    /**
+     * Seconds after which another job may be queued for the same order or reservation, in case this one is lost.
+     */
+    public int $uniqueFor = 3600;
+
     public function __construct(AssignableLog $assignableLog)
     {
         $this->assignableLog = $assignableLog->withoutRelations();
+    }
+
+    /**
+     * The allocator runs every minute, so an order that is still waiting would be queued again each time.
+     */
+    public function uniqueId(): string
+    {
+        return $this->assignableLog->assignable_type.'-'.$this->assignableLog->assignable_id;
     }
 
     public function handle(): void
@@ -39,7 +54,8 @@ class AllocateAssignable implements ShouldQueue
         try {
             $this->allocate();
         } catch (Exception) {
-            if ($this->attempts() < $this->tries) {
+            // The sync queue cannot retry: the next run of the allocator does
+            if ($this->attempts() < $this->tries && !$this->job instanceof SyncJob) {
                 $this->release($this->waitInSecondsAfterAttempt($this->attempts()));
 
                 return;
@@ -67,6 +83,13 @@ class AllocateAssignable implements ShouldQueue
 
         if ((!$this->assignableLog->assignable instanceof Order && !$this->assignableLog->assignable instanceof Reservation)
             || !in_array(Assignable::class, class_uses_recursive($this->assignableLog->assignable::class))
+        ) {
+            return;
+        }
+
+        // Assigned, or moved to another group, since this was queued
+        if ($this->assignableLog->assignable->assignee_id
+            || $this->assignableLog->assignable->assignee_group_id !== $this->assignableLog->assignee_group_id
         ) {
             return;
         }

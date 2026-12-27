@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Igniter\User\Tests\Console\Commands;
 
+use Igniter\Cart\Models\Order;
 use Igniter\System\Models\Settings;
 use Igniter\User\Console\Commands\AllocatorCommand;
 use Igniter\User\Jobs\AllocateAssignable;
 use Igniter\User\Models\AssignableLog;
 use Igniter\User\Models\UserGroup;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 
 function createUnassignedLog(): AssignableLog
@@ -21,15 +23,7 @@ function createUnassignedLog(): AssignableLog
         'auto_assign_availability' => 1,
     ]);
 
-    $log = new AssignableLog;
-    $log->forceFill([
-        'assignable_type' => 'orders',
-        'assignable_id' => 1,
-        'assignee_group_id' => $group->getKey(),
-        'status_id' => 1,
-    ])->save();
-
-    return $log;
+    return Order::factory()->create()->assignToGroup($group);
 }
 
 it('does not dispatch jobs when no available slots', function(): void {
@@ -40,7 +34,7 @@ it('does not dispatch jobs when no available slots', function(): void {
 
     (new AllocatorCommand)->handle();
 
-    Queue::assertNothingPushed();
+    Queue::assertNotPushed(AllocateAssignable::class);
 });
 
 it('dispatches jobs when there are available slots', function(): void {
@@ -94,4 +88,43 @@ it('removes a slot', function(): void {
     $slots = Settings::get('allocator_slots', null, 'prefs');
     expect($slots)->not->toHaveKey('slot1')
         ->and($slots)->toHaveKey('slot2');
+});
+
+it('leaves out orders that no longer wait for the group', function(callable $change): void {
+    Queue::fake();
+    $change(createUnassignedLog()->assignable);
+    Settings::set('allocator_slots', [], 'prefs');
+
+    (new AllocatorCommand)->handle();
+
+    Queue::assertNotPushed(AllocateAssignable::class);
+})->with([
+    'moved to another group' => fn(Order $order) => $order->assignToGroup(UserGroup::factory()->create(['auto_assign' => 0])),
+    'assigned by a query' => fn(Order $order) => Order::query()->whereKey($order->getKey())->update(['assignee_id' => 1]),
+    'deleted' => fn(Order $order) => Order::query()->whereKey($order->getKey())->delete(),
+]);
+
+it('leaves out orders whose job is still trying', function(): void {
+    Queue::fake();
+    $trying = createUnassignedLog();
+    $waiting = createUnassignedLog();
+    Settings::set('allocator_slots', [$trying->getKey() => now()->getTimestamp()], 'prefs');
+    Settings::set('allocator_slot_size', 2, 'prefs');
+
+    (new AllocatorCommand)->handle();
+
+    Queue::assertPushed(AllocateAssignable::class, 1);
+    Queue::assertPushed(fn(AllocateAssignable $job): bool => $job->assignableLog->is($waiting));
+});
+
+it('keeps the slots another worker has taken since this one read them', function(): void {
+    Settings::set('allocator_slots', [], 'prefs');
+    Settings::get('allocator_slots', null, 'prefs');
+
+    DB::table('settings')->where(['sort' => 'prefs', 'item' => 'allocator_slots'])
+        ->update(['value' => json_encode([7 => now()->getTimestamp()])]);
+
+    AllocatorCommand::addSlot(8);
+
+    expect(Settings::get('allocator_slots', null, 'prefs'))->toHaveKeys([7, 8]);
 });

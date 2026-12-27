@@ -12,6 +12,7 @@ use Igniter\Flame\Database\Model;
 use Igniter\Reservation\Models\Reservation;
 use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Attributes\Unguarded;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Prunable;
 use Illuminate\Support\Facades\DB;
 
@@ -36,6 +37,7 @@ use Illuminate\Support\Facades\DB;
  * @method static Builder<static>|AssignableLog whereInAssignToGroup(array $assigneeGroupIds)
  * @method static Builder<static>|AssignableLog whereUnAssigned()
  * @method static Builder<static>|AssignableLog whereHasAutoAssignGroup()
+ * @method static Builder<static>|AssignableLog whereAssignableIsWaiting()
  * @method static Builder<static>|AssignableLog applyLoadBalancedScope(int|string $limit)
  * @method static Builder<static>|AssignableLog applyRoundRobinScope()
  * @mixin Model
@@ -93,6 +95,7 @@ class AssignableLog extends Model
         return self::query()
             ->whereUnAssigned()
             ->whereHasAutoAssignGroup()
+            ->whereAssignableIsWaiting()
             ->orderBy('created_at', 'desc')
             ->limit($limit);
     }
@@ -160,6 +163,19 @@ class AssignableLog extends Model
     {
         $query->whereHas('assignee_group', function(Builder $query): void {
             $query->where('auto_assign', 1);
+        });
+    }
+
+    /**
+     * Leaves out logs of a group the order or reservation has since been moved out of.
+     */
+    public function scopeWhereAssignableIsWaiting(Builder $query): void
+    {
+        $types = array_filter([Order::class, Reservation::class], class_exists(...));
+
+        $query->whereHasMorph('assignable', $types, function(EloquentBuilder $query): void {
+            $query->whereNull('assignee_id')
+                ->whereColumn('assignee_group_id', $this->qualifyColumn('assignee_group_id'));
         });
     }
 
