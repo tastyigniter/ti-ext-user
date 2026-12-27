@@ -29,7 +29,7 @@ function createUnassignedLog(): AssignableLog
 it('does not dispatch jobs when no available slots', function(): void {
     Queue::fake();
     createUnassignedLog();
-    Settings::set('allocator_slots', [1 => now()->getTimestamp(), 2 => now()->getTimestamp()], 'prefs');
+    Settings::set('allocator_slots', [1000001 => now()->getTimestamp(), 1000002 => now()->getTimestamp()], 'prefs');
     Settings::set('allocator_slot_size', 2, 'prefs');
 
     (new AllocatorCommand)->handle();
@@ -40,7 +40,7 @@ it('does not dispatch jobs when no available slots', function(): void {
 it('dispatches jobs when there are available slots', function(): void {
     Queue::fake();
     createUnassignedLog();
-    Settings::set('allocator_slots', [1 => now()->getTimestamp(), 2 => now()->getTimestamp()], 'prefs');
+    Settings::set('allocator_slots', [1000001 => now()->getTimestamp(), 1000002 => now()->getTimestamp()], 'prefs');
     Settings::set('allocator_slot_size', 10, 'prefs');
 
     (new AllocatorCommand)->handle();
