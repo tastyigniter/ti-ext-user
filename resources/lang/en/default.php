@@ -102,6 +102,7 @@ return [
         'alert_success_logout' => 'You are now logged out.',
 
         'alert_invalid_login' => 'Username and password not found!',
+        'alert_login_throttled' => 'Too many sign-in attempts. Please try again in :seconds seconds.',
         'alert_account_created' => 'Account created successfully, login below!',
         'alert_account_activation' => 'An activation email has been sent to your email address.',
         'alert_email_not_verified' => 'Please verify your email address before signing in. Check your inbox for the verification link.',
