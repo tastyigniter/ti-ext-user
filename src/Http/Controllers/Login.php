@@ -135,7 +135,7 @@ class Login extends AdminController
 
     protected function completeSetup(array $data): void
     {
-        User::query()->doesntExistOr(function(): void {
+        User::query()->doesntExistOr(function(): never {
             throw FlashException::error(lang('igniter.user::default.login.alert_super_admin_already_exists'));
         });
 
