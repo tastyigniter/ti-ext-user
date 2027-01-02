@@ -8,22 +8,17 @@ use Igniter\Flame\Exception\SystemException;
 use Igniter\User\Facades\AdminAuth;
 use Igniter\User\Models\User;
 use Igniter\User\Models\UserPreference;
+use Illuminate\Http\Request;
 use Mockery;
-use ReflectionClass;
 
-function setCachePropertyValue(UserPreference $userPreference, array $value): void
+function setPreferenceCache(array $value): void
 {
-    $reflection = new ReflectionClass($userPreference);
-    $property = $reflection->getProperty('cache');
-    $property->setValue($userPreference, $value);
+    request()->attributes->set('igniter.user.preferences', $value);
 }
 
-function getCachePropertyValue(UserPreference $userPreference): array
+function getPreferenceCache(): array
 {
-    $reflection = new ReflectionClass($userPreference);
-    $property = $reflection->getProperty('cache');
-
-    return $property->getValue($userPreference);
+    return request()->attributes->get('igniter.user.preferences', []);
 }
 
 it('returns default value if user is not set', function(): void {
@@ -40,7 +35,7 @@ it('returns cached value if available', function(): void {
     $user->user_id = 1;
     $userPreference = Mockery::mock(UserPreference::class)->makePartial();
     $userPreference->userContext = $user;
-    setCachePropertyValue($userPreference, ['1-theme' => 'dark']);
+    setPreferenceCache(['1-theme' => 'dark']);
 
     $result = $userPreference->get('theme', 'default');
 
@@ -53,7 +48,7 @@ it('returns value from database if not cached', function(): void {
     $userPreference = Mockery::mock(UserPreference::class)->makePartial();
     $userPreference->userContext = $user;
     $userPreference->shouldReceive('findRecord')->with('theme', $user)->andReturn((object)['value' => 'dark']);
-    setCachePropertyValue($userPreference, []);
+    setPreferenceCache([]);
 
     $result = $userPreference->get('theme', 'default');
 
@@ -76,7 +71,7 @@ it('sets and caches the value', function(): void {
     $userPreference->shouldReceive('save')->andReturnTrue();
 
     $result = $userPreference->set('theme', 'dark');
-    $userPreferenceCache = getCachePropertyValue($userPreference);
+    $userPreferenceCache = getPreferenceCache();
 
     expect($result)->toBeTrue()->and($userPreferenceCache['1-theme'])->toBe('dark');
 });
@@ -104,10 +99,10 @@ it('resets the value and removes from cache', function(): void {
     $userPreference = Mockery::mock(UserPreference::class)->makePartial();
     $userPreference->userContext = $user;
     $userPreference->shouldReceive('findRecord')->with('theme', $user)->andReturnSelf();
-    setCachePropertyValue($userPreference, ['1-theme' => 'dark']);
+    setPreferenceCache(['1-theme' => 'dark']);
 
     $result = $userPreference->reset('theme');
-    $userPreferenceCache = getCachePropertyValue($userPreference);
+    $userPreferenceCache = getPreferenceCache();
 
     expect($result)->toBeTrue()
         ->and(array_key_exists('1-theme', $userPreferenceCache))->toBeFalse();
@@ -131,4 +126,19 @@ it('throws exception if user is not logged in', function(): void {
     $this->expectExceptionMessage('User is not logged in');
 
     $userPreference->resolveUser();
+});
+
+it('reads a preference again on the next request', function(): void {
+    $user = User::factory()->create();
+    UserPreference::onUser($user)->set('theme', 'dark');
+
+    expect(UserPreference::onUser($user)->get('theme'))->toBe('dark');
+
+    // Another worker saves a newer value.
+    UserPreference::findRecord('theme', $user)->update(['value' => 'light']);
+
+    // A long-running worker such as Octane serves the next request from the same process.
+    app()->instance('request', Request::create('/'));
+
+    expect(UserPreference::onUser($user)->get('theme'))->toBe('light');
 });

@@ -27,7 +27,8 @@ class UserPreference extends Model
     /** A user who owns the preferences */
     public ?User $userContext = null;
 
-    protected static $cache = [];
+    /** Request attribute holding the preferences read during this request, by user and item. */
+    protected const string CACHE_ATTRIBUTE = 'igniter.user.preferences';
 
     public static function onUser($user = null): self
     {
@@ -59,17 +60,17 @@ class UserPreference extends Model
         }
 
         $cacheKey = $this->getCacheKey($item, $user);
+        $cache = request()->attributes->get(self::CACHE_ATTRIBUTE, []);
 
-        if (array_key_exists($cacheKey, static::$cache)) {
-            return static::$cache[$cacheKey];
+        if (array_key_exists($cacheKey, $cache)) {
+            return $cache[$cacheKey];
         }
 
         $record = static::findRecord($item, $user);
-        if (!$record) {
-            return static::$cache[$cacheKey] = $default;
-        }
+        $value = $record ? $record->value : $default;
+        $this->putInCache($cacheKey, $value);
 
-        return static::$cache[$cacheKey] = $record->value;
+        return $value;
     }
 
     public function set($item, $value): bool
@@ -88,8 +89,7 @@ class UserPreference extends Model
         $record->value = $value;
         $record->save();
 
-        $cacheKey = $this->getCacheKey($item, $user);
-        static::$cache[$cacheKey] = $value;
+        $this->putInCache($this->getCacheKey($item, $user), $value);
 
         return true;
     }
@@ -107,8 +107,9 @@ class UserPreference extends Model
 
         $record->delete();
 
-        $cacheKey = $this->getCacheKey($item, $user);
-        unset(static::$cache[$cacheKey]);
+        $cache = request()->attributes->get(self::CACHE_ATTRIBUTE, []);
+        unset($cache[$this->getCacheKey($item, $user)]);
+        request()->attributes->set(self::CACHE_ATTRIBUTE, $cache);
 
         return true;
     }
@@ -117,6 +118,17 @@ class UserPreference extends Model
     {
         return $query->where('item', $item)
             ->when($user, fn($query) => $query->where('user_id', $user->user_id));
+    }
+
+    /**
+     * Remember a preference for the rest of this request. Kept on the request: in long-running
+     * workers such as Octane a preference kept longer would miss changes saved by another worker.
+     */
+    protected function putInCache(string $cacheKey, mixed $value): void
+    {
+        $cache = request()->attributes->get(self::CACHE_ATTRIBUTE, []);
+        $cache[$cacheKey] = $value;
+        request()->attributes->set(self::CACHE_ATTRIBUTE, $cache);
     }
 
     /**

@@ -1,12 +1,6 @@
 parameters:
 	ignoreErrors:
 		-
-			message: '#^Call to an undefined method Illuminate\\Contracts\\Foundation\\Application\:\:refresh\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Auth/AuthServiceProvider.php
-
-		-
 			message: '#^Method Igniter\\User\\Auth\\CustomerGuard\:\:getByCredentials\(\) should return Igniter\\User\\Auth\\Models\\User\|null but returns Illuminate\\Contracts\\Auth\\Authenticatable\|null\.$#'
 			identifier: return.type
 			count: 1

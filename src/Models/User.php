@@ -19,6 +19,7 @@ use Igniter\User\Auth\Models\User as AuthUserModel;
 use Igniter\User\Classes\PermissionManager;
 use Igniter\User\Classes\UserState;
 use Igniter\User\Models\Concerns\SendsInvite;
+use Illuminate\Contracts\Translation\HasLocalePreference;
 use Illuminate\Database\Eloquent\Attributes\Appends;
 use Illuminate\Database\Eloquent\Attributes\Guarded;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -80,7 +81,7 @@ use Override;
 #[Guarded(['reset_code', 'activation_code', 'remember_token', 'super_user'])]
 #[Hidden(['password', 'remember_token', 'reset_code', 'reset_time', 'activation_code'])]
 #[Table(name: 'admin_users', key: 'user_id')]
-class User extends AuthUserModel
+class User extends AuthUserModel implements HasLocalePreference
 {
     use HasFactory;
     use Locationable;
@@ -316,6 +317,15 @@ class User extends AuthUserModel
     public function getLocale()
     {
         return $this->language?->code;
+    }
+
+    /**
+     * The language alerts are written in: the staff member's own, or else the site's default.
+     */
+    #[Override]
+    public function preferredLocale(): ?string
+    {
+        return $this->language?->isEnabled() ? $this->language->code : Language::getDefault()?->code;
     }
 
     /**
