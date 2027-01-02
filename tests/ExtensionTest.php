@@ -177,7 +177,12 @@ it('does not define routes when routes are cached', function(): void {
 
     $reflection = new ReflectionClass(Extension::class);
     $method = $reflection->getMethod('defineRoutes');
-    $method->invoke($this->extension);
+
+    try {
+        $method->invoke($this->extension);
+    } finally {
+        Container::setInstance($this->app);
+    }
 });
 
 it('configures rate limiter', function(): void {
